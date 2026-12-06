@@ -1,0 +1,465 @@
+Project foresight {
+  database_type: 'PostgreSQL'
+  Note: '''
+Policy assignments schema (LLD draft 2).
+- Every table has company_id -> organization.id; tenant scoping is applied by a shared query helper.
+- Ranges are [valid_from, valid_to): valid_to null = open-ended. Dates are calendar days in the company timezone.
+- Every table has created_at and updated_at.
+- Input tables with recorded_at/superseded_at keep both times; "current" rows are superseded_at is null.
+- Exclusion constraints (raw SQL migration, btree_gist, DEFERRABLE INITIALLY DEFERRED) are listed in each table Note,
+  because DBML cannot express EXCLUDE or partial indexes.
+'''
+}
+
+// ---------- enums ----------
+Enum cardinality {
+  one
+  many
+}
+Enum condition_group_kind {
+  include
+  exclude
+}
+Enum override_kind {
+  pin
+  block
+}
+Enum assignment_source {
+  rule
+  override
+  default
+}
+Enum job_status {
+  queued
+  running
+  done
+  failed
+  merged
+}
+Enum member_role {
+  owner
+  hr_admin
+  employee
+}
+Enum employment_type {
+  full_time
+  part_time
+  contractor
+  intern
+}
+Enum position_type {
+  ic
+  manager
+}
+Enum pay_type {
+  salaried
+  hourly
+}
+Enum work_mode {
+  remote
+  office
+  hybrid
+}
+Enum actor_type {
+  user
+  system
+}
+
+// ---------- better-auth (owned by the library; only the columns we rely on) ----------
+Table organization {
+  id text [pk]
+  name text [not null]
+  slug text [unique]
+  timezone text [not null, note: 'IANA zone, e.g. America/Los_Angeles (our extra column)']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table user {
+  id text [pk]
+  email text [not null, unique]
+  name text
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table member {
+  id text [pk]
+  organization_id text [not null, ref: > organization.id]
+  user_id text [not null, ref: > user.id]
+  role member_role [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (organization_id, user_id) [unique]
+  }
+}
+
+// ---------- reference data ----------
+Table departments {
+  id uuid [pk, note: 'UUIDv7']
+  company_id text [not null, ref: > organization.id]
+  name text [not null]
+  archived_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'unique (company_id, name) where archived_at is null'
+}
+
+Table work_locations {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  name text [not null]
+  country char(2) [not null, note: 'ISO 3166-1 alpha-2']
+  state text
+  archived_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'unique (company_id, name) where archived_at is null'
+}
+
+Table groups {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  name text [not null]
+  archived_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'unique (company_id, name) where archived_at is null. Hand-picked groups only.'
+}
+
+Table categories {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  key text [not null, note: 'e.g. pay_schedule, vacation, app_access']
+  name text [not null]
+  cardinality cardinality [not null, note: 'fixed at creation; never updated']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, key) [unique]
+  }
+}
+
+Table policies {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  category_id uuid [not null, ref: > categories.id]
+  name text [not null]
+  config jsonb [not null, default: '{}', note: 'business payload, e.g. {"days": 20}']
+  archived_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'unique (company_id, category_id, name) where archived_at is null. Archive refused while a live rule version, pin or default uses it.'
+}
+
+Table category_defaults {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  category_id uuid [not null, ref: > categories.id]
+  policy_id uuid [not null, ref: > policies.id]
+  valid_from date [not null]
+  valid_to date
+  recorded_at timestamptz [not null]
+  superseded_at timestamptz
+  created_by text [ref: > user.id]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'EXCLUDE (company_id =, category_id =, daterange(valid_from, valid_to) &&) WHERE superseded_at IS NULL. Policy must belong to the category (checked on save).'
+}
+
+// ---------- inputs ----------
+Table employees {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  user_id text [ref: - user.id, note: 'login for /me; null = no login']
+  full_name text [not null]
+  email text [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, email) [unique]
+  }
+  Note: 'unique (company_id, user_id) where user_id is not null'
+}
+
+Table employee_versions {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  employee_id uuid [not null, ref: > employees.id]
+  valid_from date [not null]
+  valid_to date [note: 'null = open; no row on a date = not employed']
+  employment_type employment_type [not null]
+  pay_type pay_type [not null, note: 'salaried or hourly']
+  country char(2) [not null, note: 'residence']
+  state text [note: 'residence']
+  department_id uuid [not null, ref: > departments.id]
+  work_location_id uuid [ref: > work_locations.id]
+  position_type position_type [not null]
+  position_level int [not null, note: 'L60 -> 60']
+  work_mode work_mode [not null]
+  manager_id uuid [ref: > employees.id]
+  hire_date date [not null, note: 'latest hire; tenure counts from here']
+  recorded_at timestamptz [not null]
+  superseded_at timestamptz
+  recorded_by text [ref: > user.id]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, employee_id, valid_from)
+    (company_id, manager_id)
+    (company_id, hire_date)
+    (company_id, valid_to) [note: 'partial: where superseded_at is null']
+  }
+  Note: 'Full snapshot per range. EXCLUDE (company_id =, employee_id =, daterange(valid_from, valid_to) &&) WHERE superseded_at IS NULL. Manager loops refused on write.'
+}
+
+Table group_memberships {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  group_id uuid [not null, ref: > groups.id]
+  employee_id uuid [not null, ref: > employees.id]
+  valid_from date [not null]
+  valid_to date
+  recorded_at timestamptz [not null]
+  superseded_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, employee_id, valid_from)
+    (company_id, valid_to) [note: 'partial: where superseded_at is null']
+  }
+  Note: 'EXCLUDE (company_id =, group_id =, employee_id =, daterange(valid_from, valid_to) &&) WHERE superseded_at IS NULL'
+}
+
+Table rules {
+  id uuid [pk, note: 'UUIDv7: ID order = creation order = last tie-break']
+  company_id text [not null, ref: > organization.id]
+  name text [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table rule_versions {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  rule_id uuid [not null, ref: > rules.id]
+  version int [not null]
+  valid_from date [not null]
+  valid_to date
+  priority int [note: 'lower wins; null sorts last; only breaks equal specificity']
+  recorded_at timestamptz [not null]
+  superseded_at timestamptz
+  created_by text [ref: > user.id]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (rule_id, version) [unique]
+    (company_id, valid_to) [note: 'partial: where superseded_at is null']
+  }
+  Note: 'EXCLUDE (company_id =, rule_id =, daterange(valid_from, valid_to) &&) WHERE superseded_at IS NULL'
+}
+
+Table rule_version_policies {
+  rule_version_id uuid [not null, ref: > rule_versions.id]
+  policy_id uuid [not null, ref: > policies.id]
+  company_id text [not null, ref: > organization.id]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (rule_version_id, policy_id) [pk]
+  }
+  Note: 'At most one policy per one-category per rule version (checked on save).'
+}
+
+Table rule_condition_groups {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  rule_version_id uuid [not null, ref: > rule_versions.id]
+  kind condition_group_kind [not null, note: 'include groups are ORed; exclude groups only stop this rule']
+  position int [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table rule_conditions {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  group_id uuid [not null, ref: > rule_condition_groups.id]
+  rule_version_id uuid [not null, ref: > rule_versions.id]
+  field text [not null, note: 'fixed catalogue: employment_type, pay_type, country, state, department_id, work_location_id, position_type, position_level, work_mode, manager_id, manages_anyone, tenure_months, hire_date, group']
+  operator text [not null, note: 'is, is_not, any_of, none_of, gte, lt, before, on_or_after']
+  values jsonb [not null, note: 'always an array']
+  position int [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, field) [note: 'dependency index: which rules read a field']
+  }
+}
+
+Table overrides {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  employee_id uuid [not null, ref: > employees.id]
+  policy_id uuid [not null, ref: > policies.id]
+  category_id uuid [not null, ref: > categories.id, note: 'copied from the policy on the server']
+  single boolean [not null, note: 'copied: category cardinality = one']
+  kind override_kind [not null]
+  valid_from date [not null]
+  valid_to date
+  reason text [not null]
+  created_by text [ref: > user.id]
+  recorded_at timestamptz [not null]
+  superseded_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, employee_id, valid_from)
+    (company_id, valid_to) [note: 'partial: where superseded_at is null']
+  }
+  Note: '''
+EXCLUDE (company_id =, employee_id =, policy_id =, daterange &&) WHERE superseded_at IS NULL
+EXCLUDE (company_id =, employee_id =, category_id =, daterange &&) WHERE superseded_at IS NULL AND kind = 'pin' AND single
+CHECK (NOT (kind = 'block' AND single))
+'''
+}
+
+// ---------- outputs (written only by Recompute) ----------
+Table policy_assignments {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  employee_id uuid [not null, ref: > employees.id]
+  policy_id uuid [not null, ref: > policies.id]
+  category_id uuid [not null, ref: > categories.id]
+  single boolean [not null]
+  valid_from date [not null, note: 'never after today']
+  valid_to date
+  source assignment_source [not null, note: 'override wins over rule when both give the policy']
+  reason jsonb [not null, note: 'CategoryDecision: candidates, checks, decidedAt, blocked']
+  job_id uuid [ref: > recompute_jobs.id]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, employee_id, valid_from)
+    (company_id, policy_id, valid_from)
+  }
+  Note: '''
+Not versioned: history lives in assignment_changes.
+EXCLUDE (company_id =, employee_id =, category_id =, daterange &&) WHERE single
+EXCLUDE (company_id =, employee_id =, policy_id =, daterange &&)
+'''
+}
+
+Table assignment_changes {
+  seq bigint [pk, increment, note: 'identity; change-feed cursor']
+  company_id text [not null, ref: > organization.id]
+  employee_id uuid [not null, ref: > employees.id]
+  category_id uuid [not null, ref: > categories.id]
+  effective_date date [not null]
+  before jsonb [not null, note: 'array of policy ids']
+  after jsonb [not null, note: 'array of policy ids']
+  job_id uuid [ref: > recompute_jobs.id]
+  cause_event_id uuid [ref: > events.id]
+  created_at timestamptz [not null, note: 'feed reads created_at < now() - 30s']
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, seq)
+    (company_id, effective_date) [note: '"changes today" notices']
+    (company_id, employee_id, category_id)
+  }
+}
+
+// ---------- system ----------
+Table recompute_jobs {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  scope jsonb [not null, note: '{type: employees|rule|cat, ids|ruleId|categoryId, from}']
+  scope_key text [note: 'emp:<id> | rule:<id> | cat:<id>; null for batches']
+  batch_of uuid [ref: > recompute_jobs.id, note: 'set on 500-employee batches split from a rule/cat job']
+  cause_event_id uuid [ref: > events.id]
+  status job_status [not null, default: 'queued']
+  attempts int [not null, default: 0]
+  run_after timestamptz [not null]
+  locked_at timestamptz
+  locked_by text
+  error text
+  finished_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (status, run_after, id) [note: 'claim order']
+    batch_of
+  }
+  Note: 'unique (company_id, scope_key) where status = queued; inserts merge with ON CONFLICT ... DO UPDATE SET from = least(...)'
+}
+
+Table events {
+  id uuid [pk]
+  company_id text [not null, ref: > organization.id]
+  actor_type actor_type [not null]
+  actor_id text [ref: > user.id]
+  entity_type text [not null]
+  entity_id uuid [not null]
+  action text [not null]
+  before jsonb
+  after jsonb
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, entity_type, entity_id)
+    (company_id, created_at)
+  }
+  Note: 'Audit of input changes only; append-only (no UPDATE/DELETE grants).'
+}
+
+Table nightly_runs {
+  company_id text [not null, ref: > organization.id]
+  run_date date [not null]
+  status text [not null]
+  started_at timestamptz [not null]
+  finished_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes {
+    (company_id, run_date) [pk]
+  }
+}
+
+TableGroup reference_data {
+  departments
+  work_locations
+  groups
+  categories
+  policies
+  category_defaults
+}
+
+TableGroup inputs {
+  employees
+  employee_versions
+  group_memberships
+  rules
+  rule_versions
+  rule_version_policies
+  rule_condition_groups
+  rule_conditions
+  overrides
+}
+
+TableGroup outputs {
+  policy_assignments
+  assignment_changes
+}
+
+TableGroup system {
+  recompute_jobs
+  events
+  nightly_runs
+}
+
+TableGroup auth {
+  organization
+  user
+  member
+}
