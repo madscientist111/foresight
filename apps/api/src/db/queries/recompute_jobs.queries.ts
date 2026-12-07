@@ -1,4 +1,5 @@
-import { and, asc, count, eq, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, count, eq, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
 import { uuidv7 } from '../../lib/uuid.js'
 import { recomputeJobs, type NewRecomputeJob, type RecomputeJob } from '../schema/index.js'
 import type { Executor } from '../types.js'
@@ -370,4 +371,161 @@ export const recomputeJobWorkerQueries = {
   listJobsForCompany,
   listBatchesOfJob,
   countJobsForCompany,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7). They only read: the job list with the counts of its batch
+// rows, and the report's failed jobs.
+// ---------------------------------------------------------------------------------------------
+
+export type BatchCounts = { queued: number; running: number; done: number; failed: number }
+
+export type JobWithBatches = {
+  job: RecomputeJob
+  batches: BatchCounts
+  reportedStatus: RecomputeJob['status']
+}
+
+/** One row per parent job: how many batch rows it has, by status; `total` counts merged ones too. */
+const batchCountsOf = (ex: Executor, companyId: string) =>
+  ex
+    .select({
+      parentId: recomputeJobs.batchOf,
+      total: sql<number>`cast(count(*) as integer)`.as('total'),
+      queued:
+        sql<number>`cast(count(*) filter (where ${recomputeJobs.status} = 'queued') as integer)`.as(
+          'queued',
+        ),
+      running:
+        sql<number>`cast(count(*) filter (where ${recomputeJobs.status} = 'running') as integer)`.as(
+          'running',
+        ),
+      done: sql<number>`cast(count(*) filter (where ${recomputeJobs.status} = 'done') as integer)`.as(
+        'done',
+      ),
+      failed:
+        sql<number>`cast(count(*) filter (where ${recomputeJobs.status} = 'failed') as integer)`.as(
+          'failed',
+        ),
+    })
+    .from(recomputeJobs)
+    .where(and(eq(recomputeJobs.companyId, companyId), isNotNull(recomputeJobs.batchOf)))
+    .groupBy(recomputeJobs.batchOf)
+    .as('batch_counts')
+
+type BatchCountColumns = ReturnType<typeof batchCountsOf>
+
+/**
+ * The status a consumer should see. A job without batch rows reports its own status; a split job
+ * reports running while any batch is still to do, failed when a batch ended failed, else done.
+ */
+const reportedStatusOf = (counts: BatchCountColumns): SQL<RecomputeJob['status']> => sql`
+  case
+    when coalesce(${counts.total}, 0) = 0 then ${recomputeJobs.status}::text
+    when coalesce(${counts.queued}, 0) + coalesce(${counts.running}, 0) > 0 then 'running'
+    when coalesce(${counts.failed}, 0) > 0 then 'failed'
+    else 'done'
+  end`
+
+type JobWithBatchesRow = {
+  job: RecomputeJob
+  queued: number
+  running: number
+  done: number
+  failed: number
+  reportedStatus: RecomputeJob['status']
+}
+
+/** The job columns, its batch counts and the reported status, in one statement (no WHERE yet). */
+const selectJobsWithBatches = (ex: Executor, companyId: string) => {
+  const counts = batchCountsOf(ex, companyId)
+
+  return {
+    reportedStatus: reportedStatusOf(counts),
+    rows: ex
+      .select({
+        job: recomputeJobs,
+        queued: sql<number>`coalesce(${counts.queued}, 0)`,
+        running: sql<number>`coalesce(${counts.running}, 0)`,
+        done: sql<number>`coalesce(${counts.done}, 0)`,
+        failed: sql<number>`coalesce(${counts.failed}, 0)`,
+        reportedStatus: reportedStatusOf(counts),
+      })
+      .from(recomputeJobs)
+      .leftJoin(counts, eq(counts.parentId, recomputeJobs.id)),
+  }
+}
+
+const toJobWithBatches = (row: JobWithBatchesRow): JobWithBatches => ({
+  job: row.job,
+  batches: { queued: row.queued, running: row.running, done: row.done, failed: row.failed },
+  reportedStatus: row.reportedStatus,
+})
+
+/**
+ * One page of top-level jobs, newest first. `?status=` filters on the reported status rather than
+ * the stored one, and the same expression is filtered in SQL so the page boundary stays right.
+ */
+export const listTopLevelJobsPage = async (
+  ex: Executor,
+  companyId: string,
+  opts: { status?: RecomputeJob['status']; afterId?: string; limit: number },
+): Promise<JobWithBatches[]> => {
+  const { reportedStatus, rows } = selectJobsWithBatches(ex, companyId)
+
+  const page = await rows
+    .where(
+      and(
+        eq(recomputeJobs.companyId, companyId),
+        isNull(recomputeJobs.batchOf),
+        opts.afterId === undefined ? undefined : lt(recomputeJobs.id, opts.afterId),
+        opts.status === undefined ? undefined : sql`${reportedStatus} = ${opts.status}`,
+      ),
+    )
+    .orderBy(desc(recomputeJobs.id))
+    // One row beyond the page proves there is a next one; the service cuts it off.
+    .limit(opts.limit + 1)
+  return page.map(toJobWithBatches)
+}
+
+/** One job of the company, batch job or not (its batch counts are zeros when it has none). */
+export const getJobWithBatches = async (
+  ex: Executor,
+  companyId: string,
+  id: string,
+): Promise<JobWithBatches | undefined> => {
+  const { rows } = selectJobsWithBatches(ex, companyId)
+  const found = await rows
+    .where(and(eq(recomputeJobs.companyId, companyId), eq(recomputeJobs.id, id)))
+    .limit(1)
+  return found[0] === undefined ? undefined : toJobWithBatches(found[0])
+}
+
+/** Every job whose own write failed, oldest first; the attention report lists them. */
+export const listFailedJobs = async (ex: Executor, companyId: string): Promise<RecomputeJob[]> =>
+  ex
+    .select()
+    .from(recomputeJobs)
+    .where(and(eq(recomputeJobs.companyId, companyId), eq(recomputeJobs.status, 'failed')))
+    .orderBy(asc(recomputeJobs.id))
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readRecomputeJobQueries = {
+  listTopLevelJobsPage,
+  getJobWithBatches,
+  listFailedJobs,
+}
+
+/** Jobs the company still has to finish: queued or running. The nightly wait polls this. */
+export const countOpenJobsForCompany = async (ex: Executor, companyId: string): Promise<number> => {
+  const rows = await ex
+    .select({ value: count() })
+    .from(recomputeJobs)
+    .where(
+      and(
+        eq(recomputeJobs.companyId, companyId),
+        or(eq(recomputeJobs.status, 'queued'), eq(recomputeJobs.status, 'running')),
+      ),
+    )
+  return rows[0]?.value ?? 0
 }

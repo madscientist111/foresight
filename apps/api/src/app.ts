@@ -13,18 +13,25 @@ import { noSession } from './api/context.js'
 import { accessLogMiddleware } from './api/middleware/logger.js'
 import { onError, onNotFound, validationHook } from './api/middleware/error-boundary.js'
 import { requestIdMiddleware } from './api/middleware/request-id.js'
+import { createAuditRoutes } from './api/routes/audit.routes.js'
 import { createEmployeeChangeRoutes } from './api/routes/employee-changes.routes.js'
 import { createEmployeeRoutes } from './api/routes/employees.routes.js'
+import { createFeedRoutes } from './api/routes/feed.routes.js'
 import { createHealthRoutes } from './api/routes/health.routes.js'
 import { createMeRoutes } from './api/routes/me.routes.js'
 import { createMembershipRoutes } from './api/routes/memberships.routes.js'
+import { createPoliciesReadRoutes } from './api/routes/policies-read.routes.js'
 import { createReferenceRoutes } from './api/routes/reference.routes.js'
 import { createRuleRoutes } from './api/routes/rules.routes.js'
 import { createOverrideRoutes } from './api/routes/overrides.routes.js'
 import { createCategoryDefaultRoutes } from './api/routes/category-defaults.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
+import { createNightlyRoutes } from './api/routes/nightly.routes.js'
+import { createRecompute } from './recompute/index.js'
+import { createNightly, type Nightly } from './nightly/index.js'
 import type { DefineRouteDeps } from './define/wiring.js'
+import type { ReadRouteDeps } from './read/wiring.js'
 import { createMeService } from './services/me.service.js'
 
 export type AppDeps = {
@@ -41,6 +48,8 @@ export type AppDeps = {
   pipelineTestHooks?: PipelineTestHooks
   // The built web app; null, unset or missing dir means the API serves no static files.
   webDistDir?: string | null
+  // The nightly runner; built here when absent, so a test can hand in its own.
+  nightly?: Nightly
 }
 
 const OPENAPI_CONFIG = {
@@ -102,6 +111,26 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   app.route('/', createRuleRoutes(defineDeps))
   app.route('/', createOverrideRoutes(defineDeps))
   app.route('/', createCategoryDefaultRoutes(defineDeps))
+  // The read and audit API (Step 7): reads only, never writes.
+  const readDeps: ReadRouteDeps = { resolveSession, db: deps.db, clock: deps.clock }
+  app.route('/', createPoliciesReadRoutes(readDeps))
+  app.route('/', createFeedRoutes(readDeps))
+  app.route('/', createAuditRoutes(readDeps))
+  app.route(
+    '/',
+    createNightlyRoutes({
+      resolveSession,
+      dbKind: deps.dbKind,
+      nightly:
+        deps.nightly ??
+        createNightly({
+          db: deps.db,
+          clock: deps.clock,
+          logger: deps.logger,
+          recompute: createRecompute({ db: deps.db, clock: deps.clock, logger: deps.logger }),
+        }),
+    }),
+  )
   if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps, resolveSession))
 
   app.doc31('/api/openapi.json', OPENAPI_CONFIG)

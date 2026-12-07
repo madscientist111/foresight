@@ -35,6 +35,8 @@ export type JobOptions = {
   lockedAt?: Date | null
   lockedBy?: string | null
   causeEventId?: string | null
+  batchOf?: string | null
+  error?: string | null
 }
 
 /** Only the scopes that name one entity get a scope key; a multi-employee batch has none. */
@@ -74,6 +76,8 @@ export const createFixtures = (ex: Executor, opts: { now?: Date; auth?: Auth } =
       runAfter: jobOpts.runAfter ?? now,
       lockedAt: jobOpts.lockedAt ?? null,
       lockedBy: jobOpts.lockedBy ?? null,
+      batchOf: jobOpts.batchOf ?? null,
+      error: jobOpts.error ?? null,
     })
 
   return { ...builders, job }

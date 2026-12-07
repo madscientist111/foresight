@@ -1,14 +1,15 @@
 /**
  * Only `src/recompute/` may import the writers in this file (AGENTS.md convention 9).
  */
-import { and, asc, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import {
+  employees,
   policyAssignments,
   type NewPolicyAssignment,
   type PolicyAssignment,
 } from '../schema/index.js'
 import type { Executor } from '../types.js'
-import { touch } from './helpers.js'
+import { keysetAfter, likePattern, touch } from './helpers.js'
 
 export const insertPolicyAssignment = async (
   ex: Executor,
@@ -197,4 +198,134 @@ export const recomputePolicyAssignmentQueries = {
   deletePolicyAssignments,
   listEmployeeIdsHoldingPolicies,
   listAssignmentsForCompany,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7). They only read; the writers above stay with Recompute.
+// ---------------------------------------------------------------------------------------------
+
+/** The stored rows of the asked employees that cover `date`, in one query. */
+export const listAssignmentsCoveringDate = async (
+  ex: Executor,
+  companyId: string,
+  employeeIds: readonly string[],
+  date: string,
+): Promise<PolicyAssignment[]> => {
+  if (employeeIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(policyAssignments)
+    .where(
+      and(
+        eq(policyAssignments.companyId, companyId),
+        inArray(policyAssignments.employeeId, employeeIds),
+        lte(policyAssignments.validFrom, date),
+        or(isNull(policyAssignments.validTo), gt(policyAssignments.validTo, date)),
+      ),
+    )
+    .orderBy(
+      asc(policyAssignments.employeeId),
+      asc(policyAssignments.categoryId),
+      asc(policyAssignments.policyId),
+      asc(policyAssignments.id),
+    )
+}
+
+/** Every stored row of one employee (and category, when given), newest first. */
+export const listAssignmentHistory = async (
+  ex: Executor,
+  companyId: string,
+  employeeId: string,
+  categoryId?: string,
+): Promise<PolicyAssignment[]> =>
+  ex
+    .select()
+    .from(policyAssignments)
+    .where(
+      and(
+        eq(policyAssignments.companyId, companyId),
+        eq(policyAssignments.employeeId, employeeId),
+        categoryId === undefined ? undefined : eq(policyAssignments.categoryId, categoryId),
+      ),
+    )
+    .orderBy(desc(policyAssignments.validFrom), desc(policyAssignments.id))
+
+/** One row of the policy holder list: the person, the stored assignment and its sort value. */
+export type PolicyHolderRow = {
+  employeeId: string
+  fullName: string
+  email: string
+  source: 'rule' | 'override' | 'default'
+  validFrom: string
+  validTo: string | null
+  sortKey: string
+}
+
+/** One page request: the policy, the date, the keyword, the sort, the keyset position, the size. */
+export type PolicyHoldersPageOptions = {
+  policyId: string
+  date: string
+  query?: string
+  sortBy: 'fullName' | 'email'
+  sortOrder: 'asc' | 'desc'
+  cursor?: { value: string | number | null; id: string }
+  limit: number
+}
+
+/**
+ * One page of people holding the policy on `date`, joined with the person so it can be sorted and
+ * searched by name or email. The exclusion constraint allows at most one row per employee here.
+ */
+export const listPolicyHoldersPage = async (
+  ex: Executor,
+  companyId: string,
+  opts: PolicyHoldersPageOptions,
+): Promise<PolicyHolderRow[]> => {
+  const sortValue =
+    opts.sortBy === 'email' ? sql<string>`${employees.email}` : sql<string>`${employees.fullName}`
+  const direction = opts.sortOrder === 'asc' ? asc : desc
+
+  return (
+    ex
+      .select({
+        employeeId: policyAssignments.employeeId,
+        fullName: employees.fullName,
+        email: employees.email,
+        source: policyAssignments.source,
+        validFrom: policyAssignments.validFrom,
+        validTo: policyAssignments.validTo,
+        sortKey: sortValue,
+      })
+      .from(policyAssignments)
+      .innerJoin(
+        employees,
+        and(eq(employees.id, policyAssignments.employeeId), eq(employees.companyId, companyId)),
+      )
+      .where(
+        and(
+          eq(policyAssignments.companyId, companyId),
+          eq(policyAssignments.policyId, opts.policyId),
+          lte(policyAssignments.validFrom, opts.date),
+          or(isNull(policyAssignments.validTo), gt(policyAssignments.validTo, opts.date)),
+          opts.query === undefined
+            ? undefined
+            : or(
+                ilike(employees.fullName, likePattern(opts.query)),
+                ilike(employees.email, likePattern(opts.query)),
+              ),
+          keysetAfter(sortValue, employees.id, opts.sortOrder, opts.cursor),
+        ),
+      )
+      .orderBy(direction(sortValue), direction(employees.id))
+      // One row beyond the page proves there is a next one; the service cuts it off.
+      .limit(opts.limit + 1)
+  )
+}
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readPolicyAssignmentQueries = {
+  listAssignmentsCoveringDate,
+  listAssignmentHistory,
+  listPolicyHoldersPage,
 }

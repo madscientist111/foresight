@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, gt, inArray, isNull, lte, or } from 'drizzle-orm'
 import {
   ruleConditions,
   ruleVersions,
@@ -90,3 +90,32 @@ export const listConditionsForRuleVersions = async (
 
 /** The Step 6 Recompute condition lookups, grouped so a service can take them as one dependency. */
 export const recomputeRuleConditionQueries = { listConditionsForRuleVersions }
+
+/**
+ * The raw `values` arrays of the tenure conditions on current rule versions live at some point in
+ * `span` (`valid_from <= to` and no `valid_to`, or a `valid_to` after `from`). The nightly run turns
+ * those values into the month thresholds whose anniversaries it has to check.
+ */
+export const listTenureConditionValuesLiveBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<unknown[][]> => {
+  const rows = await ex
+    .select({ values: ruleConditions.values })
+    .from(ruleConditions)
+    .innerJoin(
+      ruleVersions,
+      and(eq(ruleVersions.id, ruleConditions.ruleVersionId), eq(ruleVersions.companyId, companyId)),
+    )
+    .where(
+      and(
+        eq(ruleConditions.companyId, companyId),
+        eq(ruleConditions.field, 'tenure_months'),
+        isNull(ruleVersions.supersededAt),
+        lte(ruleVersions.validFrom, span.to),
+        or(isNull(ruleVersions.validTo), gt(ruleVersions.validTo, span.from)),
+      ),
+    )
+  return rows.map((row) => row.values)
+}

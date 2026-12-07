@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
+import { and, asc, between, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
 import {
   employees,
   groupMemberships,
@@ -160,4 +160,27 @@ export const listCurrentMembershipsForEmployees = async (
       asc(groupMemberships.validFrom),
       asc(groupMemberships.id),
     )
+}
+
+/** Employees whose current membership starts or ends inside `span` (both ends inclusive). */
+export const listEmployeeIdsWithMembershipBoundaryBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<string[]> => {
+  const rows = await ex
+    .selectDistinct({ employeeId: groupMemberships.employeeId })
+    .from(groupMemberships)
+    .where(
+      and(
+        eq(groupMemberships.companyId, companyId),
+        isNull(groupMemberships.supersededAt),
+        or(
+          between(groupMemberships.validFrom, span.from, span.to),
+          between(groupMemberships.validTo, span.from, span.to),
+        ),
+      ),
+    )
+    .orderBy(asc(groupMemberships.employeeId))
+  return rows.map((row) => row.employeeId)
 }

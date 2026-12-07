@@ -360,3 +360,56 @@ Rules, overrides and category defaults, all under `/api`, HR only. Request and r
 | 422    | `policy_archived`           | an override on an archived policy                                  |
 | 422    | `default_on_many_category`  | a default for a `many` category                                    |
 | 422    | `policy_not_in_category`    | a default whose policy is missing, archived or of another category |
+
+## Read and audit API (step 7)
+
+Reads only; no route here writes anything. Routes in `src/api/routes/` (`policies-read`, `feed`, `audit`), services in `src/read/` (built by `createReadServices` in `src/read/wiring.ts`), schemas in `packages/contracts/src/reads.ts`. HR only, except `GET /api/me/policies` (any member).
+
+| Route                                                   | Answer                                                                                                                                                                                                                           |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/employees/{id}/policies?date=`                | `PoliciesOnDate = { date, employeeId, employed, computed, categories: CategoryView[] }`; date defaults to today                                                                                                                  |
+| `GET /api/me/policies?date=`                            | the same for the caller's own employee row; 404 `no_employee_record` without one                                                                                                                                                 |
+| `POST /api/resolve`                                     | `{ date, employeeIds?, categoryIds?, cursor?, limit? }` -> `{ items: PoliciesOnDate[], nextCursor }`, employees by id, limit 1..500 (default 100); unknown ids -> 422 `unknown_reference`                                        |
+| `GET /api/employees/{id}/policies/{categoryId}/explain` | `{ date, computed, category, rules, policyNames }`; 422 `not_employed` on a date without a version                                                                                                                               |
+| `GET /api/employees/{id}/assignment-history`            | stored rows and change rows, newest first, optionally `?categoryId=`                                                                                                                                                             |
+| `GET /api/assignment-changes?cursor=&limit=`            | the change feed (see below)                                                                                                                                                                                                      |
+| `GET /api/notices?date=`                                | that day's change rows (no lag) with employee, category and policy names                                                                                                                                                         |
+| `GET /api/events`                                       | the input audit, newest first; filters `entityType`, `entityId`, `actorId`, `query`                                                                                                                                              |
+| `GET /api/jobs?status=`, `GET /api/jobs/{id}`           | top-level jobs newest first with `batches: { queued, running, done, failed }`; a job with batches reports `running` while any batch is queued or running, `failed` if one failed, else `done`; `?status=` filters on that status |
+| `GET /api/reports/attention?date=`                      | `gaps`, `onDefault`, `arbitraryWinners`, `stalePins`, `failedJobs`, `counts`; employed people only                                                                                                                               |
+| `GET /api/policies/{id}/assignments?date=`              | who holds a policy on a date (list conventions; `query` over name and email, `sortBy` `fullName` or `email`)                                                                                                                     |
+
+**Stored or resolved.** `date <= today`: the `policy_assignments` rows covering the date answer (`computed: 'stored'`); `outcome` and `reason` come from the stored reason. A category without a stored row is `gap` (`one`) or `none` (`many`), with candidates and blocks from a live resolve. `date > today`: `derive` + Resolver (`computed: 'resolved'`), nothing stored is read. Every employed answer lists every category of the company; a person without a version on the date gets `employed: false` and `categories: []`. One batched load per request (`loadDay`): no query per employee.
+
+**Change feed.** Rows with `seq > cursor` and `created_at < now - 30 s`, in `seq` order. A visible row is held back while a row of the same feed with a smaller `seq` is still inside the lag (the watermark), so a transaction that committed late is never skipped. `nextCursor` is the last returned `seq`, or the request's cursor (`"0"` when none) when nothing new is visible; consumers poll with it and de-duplicate on `seq`.
+
+**Stale pins.** A pin active on the date whose policy the rules would give anyway: resolve with every pin removed (blocks kept) and list the pin when its policy comes back with `source: 'rule'`.
+
+## Nightly (step 8)
+
+`src/nightly/` runs the date-driven catch-up: it turns "the inputs moved on these days" into recompute jobs. It never writes an assignment; `src/recompute/` still does.
+
+- `boundaries.ts` is pure: the days a run covers, the tenure thresholds the rules ask about, the hire-date window that can reach one, and the earliest boundary per rule or category.
+- `run.ts`: `createNightly({ db, clock, logger, recompute })` gives `companyToday`, `assertNotFuture`, `runNightly` and `runAndWait`.
+- `scheduler.ts`: `createNightlyScheduler({ now, listCompanies, runNightly, logger })` with `tick`, `start` and `stop`.
+
+A run covers every day from the day after the company's last `nightly_runs.run_date` up to the requested date, so a missed night is caught up instead of skipped. Discovery reads current rows only (`superseded_at IS NULL`) and names everyone whose employee version, group membership or override starts or ends in the span, every manager of those versions, and everyone whose tenure anniversary falls in it (the thresholds come from the `tenure_months` conditions of the rules live in the span). A rule with a version boundary and a category with a default boundary each get one job, from their earliest boundary in the span.
+
+The whole run is one transaction: `nightly_runs` gets one row per covered date, together with one `events` row, the `rule:` and `cat:` jobs, and batch jobs of at most 500 employees. It returns the covered dates, the queued job ids and the company's business date after the run.
+
+Pinned clock (`npm start`): the endpoint moves "today" to the requested date, so the rest of the app reads the day the run just caught up with. A date at or before the last run answers 200 with `runDates: []` and writes nothing, and the clock does not move.
+
+Real clock (`FORESIGHT_TODAY=real`): the scheduler ticks every 15 minutes and runs each company whose local day, in its own timezone, is past its last run. A date after the company's local today is refused with 422 `date_in_future`.
+
+`wait` is optional and defaults to `true` on PGlite, so the demo is deterministic: the response arrives after the company's queue (queued and running jobs) is empty. On Postgres it defaults to `false`; pass `"wait": true` when the caller wants the same guarantee. The wait gives up after 60 seconds and answers anyway.
+
+The notices the demo shows for a date are the `assignment_changes` rows written with that `effective_date`; `GET /api/notices` reads them (step 7).
+
+```sh
+curl -X POST localhost:8787/api/admin/nightly \
+  -H 'content-type: application/json' -b <cookie> -d '{"date":"2026-12-07"}'
+```
+
+```json
+{ "runDates": ["2026-12-07"], "jobIds": ["019a0c3e-..."], "today": "2026-12-07" }
+```

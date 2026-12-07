@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, between, count, eq, inArray, isNull, or } from 'drizzle-orm'
 import { overrides, type NewOverride, type Override } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -119,4 +119,27 @@ export const getCurrentOverrideById = async (
     )
     .limit(1)
   return rows[0]
+}
+
+/** Employees whose current override starts or ends inside `span` (both ends inclusive). */
+export const listEmployeeIdsWithOverrideBoundaryBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<string[]> => {
+  const rows = await ex
+    .selectDistinct({ employeeId: overrides.employeeId })
+    .from(overrides)
+    .where(
+      and(
+        eq(overrides.companyId, companyId),
+        isNull(overrides.supersededAt),
+        or(
+          between(overrides.validFrom, span.from, span.to),
+          between(overrides.validTo, span.from, span.to),
+        ),
+      ),
+    )
+    .orderBy(asc(overrides.employeeId))
+  return rows.map((row) => row.employeeId)
 }
