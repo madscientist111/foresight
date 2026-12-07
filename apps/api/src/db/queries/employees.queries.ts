@@ -1,6 +1,7 @@
 import { and, asc, count, eq } from 'drizzle-orm'
 import { employees, type Employee, type NewEmployee } from '../schema/index.js'
 import type { Executor } from '../types.js'
+import { touch } from './helpers.js'
 
 export const insertEmployee = async (
   ex: Executor,
@@ -64,3 +65,32 @@ export const employeeQueries = {
   listEmployees,
   countEmployees,
 }
+
+export const getEmployeeByUserId = async (
+  ex: Executor,
+  companyId: string,
+  userId: string,
+): Promise<Employee | undefined> => {
+  const rows = await ex
+    .select()
+    .from(employees)
+    .where(and(eq(employees.companyId, companyId), eq(employees.userId, userId)))
+    .limit(1)
+  return rows[0]
+}
+
+/** Links a login to the employee record it belongs to; the employees table has one unique slot per user. */
+export const setEmployeeUser = async (
+  ex: Executor,
+  companyId: string,
+  employeeId: string,
+  userId: string,
+  now: Date,
+): Promise<void> => {
+  await ex
+    .update(employees)
+    .set(touch({ userId }, now))
+    .where(and(eq(employees.companyId, companyId), eq(employees.id, employeeId)))
+}
+
+export const employeeUserQueries = { getEmployeeByUserId, setEmployeeUser }

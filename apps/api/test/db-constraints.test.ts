@@ -20,6 +20,7 @@ import {
   TEST_RECORDED_AT,
   insertCategoryDefaultRow,
   insertCategoryRow,
+  insertCompanyRow,
   insertDepartmentRow,
   insertEmployeeRow,
   insertEmployeeVersionRow,
@@ -107,7 +108,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('refuses two overlapping current versions for one employee', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -129,7 +130,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('accepts adjacent version ranges', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -151,7 +152,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('lets an open-ended version block a later start', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -173,7 +174,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('allows versions of two different employees to overlap', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const department = await insertDepartmentRow(handle.db, companyId)
     const first = await insertEmployeeRow(handle.db, companyId)
     const second = await insertEmployeeRow(handle.db, companyId)
@@ -196,7 +197,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('commits a correction that inserts the new version before superseding the old one', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -226,7 +227,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('rolls back a transaction that overlaps without superseding the old version', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -252,7 +253,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('does not count a superseded row as overlapping', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -272,7 +273,7 @@ describe('employee_versions constraints', () => {
   })
 
   it('refuses an empty or inverted valid range', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const department = await insertDepartmentRow(handle.db, companyId)
     const keys = { employeeId: employee.id, departmentId: department.id }
@@ -301,7 +302,7 @@ describe('overrides constraints', () => {
   })
 
   it('refuses two overlapping pins on different policies of a one category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'one' })
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -338,7 +339,7 @@ describe('overrides constraints', () => {
   })
 
   it('accepts overlapping pins on different policies of a many category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'many' })
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -361,7 +362,7 @@ describe('overrides constraints', () => {
   })
 
   it('refuses a pin and a block on the same policy at once', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'many' })
     const policy = await insertPolicyRow(handle.db, companyId, category.id)
     const employee = await insertEmployeeRow(handle.db, companyId)
@@ -391,7 +392,7 @@ describe('overrides constraints', () => {
   })
 
   it('refuses a block marked as single', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'many' })
     const policy = await insertPolicyRow(handle.db, companyId, category.id)
     const employee = await insertEmployeeRow(handle.db, companyId)
@@ -415,7 +416,7 @@ describe('overrides constraints', () => {
   })
 
   it('lets a superseded pin allow a new overlapping pin in a one category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'one' })
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -460,7 +461,7 @@ describe('category_defaults constraints', () => {
   })
 
   it('refuses two overlapping current defaults for one category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId)
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -486,7 +487,7 @@ describe('category_defaults constraints', () => {
   })
 
   it('accepts adjacent defaults for one category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId)
     const policy = await insertPolicyRow(handle.db, companyId, category.id)
 
@@ -519,7 +520,7 @@ describe('group_memberships constraints', () => {
   })
 
   it('refuses overlapping memberships of one employee in one group', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const group = await insertGroupRow(handle.db, companyId)
     const employee = await insertEmployeeRow(handle.db, companyId)
     const keys = { groupId: group.id, employeeId: employee.id }
@@ -541,7 +542,7 @@ describe('group_memberships constraints', () => {
   })
 
   it('lets one employee belong to two different groups at once', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const firstGroup = await insertGroupRow(handle.db, companyId)
     const secondGroup = await insertGroupRow(handle.db, companyId)
     const employee = await insertEmployeeRow(handle.db, companyId)
@@ -575,7 +576,7 @@ describe('rule_versions constraints', () => {
   })
 
   it('refuses overlapping current versions of one rule', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const rule = await insertRuleRow(handle.db, companyId)
 
     await insertRuleVersionRow(handle.db, companyId, rule.id, {
@@ -609,7 +610,7 @@ describe('policy_assignments constraints', () => {
   })
 
   it('refuses two overlapping single assignments in one category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'one' })
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -641,7 +642,7 @@ describe('policy_assignments constraints', () => {
   })
 
   it('accepts overlapping non-single assignments on different policies of a many category', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'many' })
     const firstPolicy = await insertPolicyRow(handle.db, companyId, category.id)
     const secondPolicy = await insertPolicyRow(handle.db, companyId, category.id)
@@ -664,7 +665,7 @@ describe('policy_assignments constraints', () => {
   })
 
   it('refuses the same policy twice even when it is not single', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId, { cardinality: 'many' })
     const policy = await insertPolicyRow(handle.db, companyId, category.id)
     const employee = await insertEmployeeRow(handle.db, companyId)
@@ -704,7 +705,7 @@ describe('partial unique indexes', () => {
   })
 
   it('lets an archived department name be reused but not duplicated live', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
 
     await insertDepartmentRow(handle.db, companyId, {
       name: 'Engineering',
@@ -722,7 +723,7 @@ describe('partial unique indexes', () => {
   })
 
   it('refuses two queued jobs with one scope key in a company', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
 
     await insertRecomputeJobRow(handle.db, companyId, { scopeKey: 'emp:1' })
 
@@ -735,7 +736,7 @@ describe('partial unique indexes', () => {
   })
 
   it('accepts a queued and a done job with the same scope key', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
 
     await insertRecomputeJobRow(handle.db, companyId, { scopeKey: 'emp:2', status: 'done' })
     await insertRecomputeJobRow(handle.db, companyId, { scopeKey: 'emp:2' })
@@ -744,7 +745,7 @@ describe('partial unique indexes', () => {
   })
 
   it('accepts queued jobs with a null scope key twice', async () => {
-    const companyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
 
     await insertRecomputeJobRow(handle.db, companyId, { scopeKey: null })
     await insertRecomputeJobRow(handle.db, companyId, { scopeKey: null })
@@ -754,8 +755,8 @@ describe('partial unique indexes', () => {
 
   it('accepts the same department name in two different companies', async () => {
     const name = `Shared ${uuidv7()}`
-    const firstCompanyId = uuidv7()
-    const secondCompanyId = uuidv7()
+    const firstCompanyId = await insertCompanyRow(handle.db)
+    const secondCompanyId = await insertCompanyRow(handle.db)
 
     await insertDepartmentRow(handle.db, firstCompanyId, { name })
     await insertDepartmentRow(handle.db, secondCompanyId, { name })

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
+import { createAuth, type Auth } from '../src/auth/auth.js'
 import type { Db, DbHandle } from '../src/db/client.js'
 import { getCategoryByKey } from '../src/db/queries/categories.queries.js'
 import { listCurrentDefaultsForCategory } from '../src/db/queries/category_defaults.queries.js'
@@ -29,6 +30,7 @@ const rowsOf = <T = Record<string, unknown>>(result: unknown): T[] => {
 }
 
 const TABLE_NAMES = [
+  'account',
   'assignment_changes',
   'categories',
   'category_defaults',
@@ -38,7 +40,9 @@ const TABLE_NAMES = [
   'events',
   'group_memberships',
   'groups',
+  'member',
   'nightly_runs',
+  'organization',
   'overrides',
   'policies',
   'policy_assignments',
@@ -48,6 +52,7 @@ const TABLE_NAMES = [
   'rule_version_policies',
   'rule_versions',
   'rules',
+  'user',
   'work_locations',
 ] as const
 
@@ -68,6 +73,7 @@ type CurrentVersion = { employeeId: string; managerId: string | null; validFrom:
 
 describe('demo seed', () => {
   let handle: DbHandle
+  let auth: Auth
   let firstRun: SeedResult
 
   const seedAgain = (): Promise<SeedResult> =>
@@ -75,6 +81,7 @@ describe('demo seed', () => {
       db: handle.db,
       clock: createPinnedClock('2026-12-06'),
       logger: createSilentLogger(),
+      auth,
     })
 
   const employeeByEmail = async (local: string) => {
@@ -103,6 +110,11 @@ describe('demo seed', () => {
 
   beforeAll(async () => {
     handle = await createTestDb()
+    auth = createAuth({
+      db: handle.db,
+      secret: 'test-secret-test-secret-test-secret-00',
+      baseURL: 'http://localhost:8787',
+    })
     firstRun = await seedAgain()
   })
 
@@ -124,6 +136,14 @@ describe('demo seed', () => {
         employees: 20,
         overrides: 2,
       },
+      users: [
+        { email: 'hr@acme.test', created: true },
+        { email: 'owner@acme.test', created: true },
+        { email: 'priya@acme.test', created: true },
+        { email: 'sam@acme.test', created: true },
+        { email: 'hr@globex.test', created: true },
+        { email: 'multi@acme.test', created: true },
+      ],
     })
   })
 
@@ -134,6 +154,7 @@ describe('demo seed', () => {
     expect(secondRun.created).toBe(false)
     expect(secondRun.companyId).toBe(SEED_COMPANY_ID)
     expect(secondRun.counts).toEqual(firstRun.counts)
+    expect(secondRun.users.map((user) => user.created)).toEqual(firstRun.users.map(() => false))
     expect(await snapshotCounts(handle.db)).toEqual(before)
   })
 

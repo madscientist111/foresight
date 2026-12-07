@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { organization, user } from './auth.js'
 import { timestamps } from './columns.js'
 import {
   conditionGroupKindEnum,
@@ -30,8 +31,10 @@ export const employees = pgTable(
   'employees',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
-    userId: text('user_id'),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
+    userId: text('user_id').references(() => user.id),
     fullName: text('full_name').notNull(),
     email: text('email').notNull(),
     ...timestamps(),
@@ -50,7 +53,9 @@ export const employeeVersions = pgTable(
   'employee_versions',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     employeeId: uuid('employee_id')
       .notNull()
       .references((): AnyPgColumn => employees.id),
@@ -71,7 +76,7 @@ export const employeeVersions = pgTable(
     hireDate: date('hire_date', { mode: 'string' }).notNull(),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
-    recordedBy: text('recorded_by'),
+    recordedBy: text('recorded_by').references(() => user.id),
     ...timestamps(),
   },
   (t) => [
@@ -94,7 +99,9 @@ export const groupMemberships = pgTable(
   'group_memberships',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     groupId: uuid('group_id')
       .notNull()
       .references(() => groups.id),
@@ -121,7 +128,9 @@ export const groupMemberships = pgTable(
 
 export const rules = pgTable('rules', {
   id: uuid('id').primaryKey(),
-  companyId: text('company_id').notNull(),
+  companyId: text('company_id')
+    .notNull()
+    .references(() => organization.id),
   name: text('name').notNull(),
   ...timestamps(),
 })
@@ -132,7 +141,9 @@ export const ruleVersions = pgTable(
   'rule_versions',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     ruleId: uuid('rule_id')
       .notNull()
       .references(() => rules.id),
@@ -142,7 +153,7 @@ export const ruleVersions = pgTable(
     priority: integer('priority'),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
-    createdBy: text('created_by'),
+    createdBy: text('created_by').references(() => user.id),
     ...timestamps(),
   },
   (t) => [
@@ -166,7 +177,9 @@ export const ruleVersionPolicies = pgTable(
     policyId: uuid('policy_id')
       .notNull()
       .references(() => policies.id),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     ...timestamps(),
   },
   (t) => [
@@ -179,7 +192,9 @@ export const ruleVersionPolicies = pgTable(
 
 export const ruleConditionGroups = pgTable('rule_condition_groups', {
   id: uuid('id').primaryKey(),
-  companyId: text('company_id').notNull(),
+  companyId: text('company_id')
+    .notNull()
+    .references(() => organization.id),
   ruleVersionId: uuid('rule_version_id')
     .notNull()
     .references(() => ruleVersions.id),
@@ -192,7 +207,9 @@ export const ruleConditions = pgTable(
   'rule_conditions',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     groupId: uuid('group_id')
       .notNull()
       .references(() => ruleConditionGroups.id),
@@ -216,7 +233,9 @@ export const overrides = pgTable(
   'overrides',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     employeeId: uuid('employee_id')
       .notNull()
       .references(() => employees.id),
@@ -231,7 +250,7 @@ export const overrides = pgTable(
     validFrom: date('valid_from', { mode: 'string' }).notNull(),
     validTo: date('valid_to', { mode: 'string' }),
     reason: text('reason').notNull(),
-    createdBy: text('created_by'),
+    createdBy: text('created_by').references(() => user.id),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
     ...timestamps(),

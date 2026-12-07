@@ -10,6 +10,7 @@ import {
   text,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { organization } from './auth.js'
 import { timestamps } from './columns.js'
 import { assignmentSourceEnum } from './enums.js'
 import { employees } from './inputs.js'
@@ -24,7 +25,9 @@ export const policyAssignments = pgTable(
   'policy_assignments',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     employeeId: uuid('employee_id')
       .notNull()
       .references(() => employees.id),
@@ -56,7 +59,9 @@ export const assignmentChanges = pgTable(
   'assignment_changes',
   {
     seq: bigint('seq', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     employeeId: uuid('employee_id')
       .notNull()
       .references(() => employees.id),

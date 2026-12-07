@@ -3,10 +3,10 @@ import type { DbHandle } from '../src/db/client.js'
 import { getDepartmentById } from '../src/db/queries/departments.queries.js'
 import { getEmployeeById } from '../src/db/queries/employees.queries.js'
 import { getOverrideById } from '../src/db/queries/overrides.queries.js'
-import { uuidv7 } from '../src/lib/uuid.js'
 import { createTestDb } from './helpers/db.js'
 import {
   insertCategoryRow,
+  insertCompanyRow,
   insertDepartmentRow,
   insertEmployeeRow,
   insertOverrideRow,
@@ -25,8 +25,8 @@ describe('query modules scope reads by company', () => {
   })
 
   it('reads a department only in its own company', async () => {
-    const companyId = uuidv7()
-    const otherCompanyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
+    const otherCompanyId = await insertCompanyRow(handle.db)
     const department = await insertDepartmentRow(handle.db, companyId)
 
     const found = await getDepartmentById(handle.db, companyId, department.id)
@@ -35,8 +35,8 @@ describe('query modules scope reads by company', () => {
   })
 
   it('reads an employee only in its own company', async () => {
-    const companyId = uuidv7()
-    const otherCompanyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
+    const otherCompanyId = await insertCompanyRow(handle.db)
     const employee = await insertEmployeeRow(handle.db, companyId)
 
     const found = await getEmployeeById(handle.db, companyId, employee.id)
@@ -45,8 +45,8 @@ describe('query modules scope reads by company', () => {
   })
 
   it('reads an override only in its own company', async () => {
-    const companyId = uuidv7()
-    const otherCompanyId = uuidv7()
+    const companyId = await insertCompanyRow(handle.db)
+    const otherCompanyId = await insertCompanyRow(handle.db)
     const category = await insertCategoryRow(handle.db, companyId)
     const policy = await insertPolicyRow(handle.db, companyId, category.id)
     const employee = await insertEmployeeRow(handle.db, companyId)

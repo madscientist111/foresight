@@ -1,6 +1,11 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { swaggerUI } from '@hono/swagger-ui'
+import type { Auth } from './auth/auth.js'
+import { createResolveSession } from './auth/session.js'
 import type { Db, DbKind } from './db/client.js'
+import { employeeQueries, employeeUserQueries } from './db/queries/employees.queries.js'
+import { organizationQueries } from './db/queries/organization.queries.js'
+import { userQueries } from './db/queries/user.queries.js'
 import type { Clock } from './lib/clock.js'
 import type { Logger } from './lib/logger.js'
 import type { AppEnv, ResolveSession } from './api/context.js'
@@ -8,16 +13,22 @@ import { noSession } from './api/context.js'
 import { accessLogMiddleware } from './api/middleware/logger.js'
 import { onError, onNotFound, validationHook } from './api/middleware/error-boundary.js'
 import { requestIdMiddleware } from './api/middleware/request-id.js'
+import { createEmployeeRoutes } from './api/routes/employees.routes.js'
 import { createHealthRoutes } from './api/routes/health.routes.js'
+import { createMeRoutes } from './api/routes/me.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
+import { createEmployeeService } from './services/employee.service.js'
+import { createMeService } from './services/me.service.js'
 
 export type AppDeps = {
   db: Db
   dbKind: DbKind
   clock: Clock
   logger: Logger
-  // How a request proves who it is; defaults to "nobody", which is what step 1 needs.
+  // The better-auth instance: when given, its handler is mounted and it resolves the session.
+  auth?: Auth
+  // How a request proves who it is; wins over `auth`, so a test can hand in its own resolver.
   resolveSession?: ResolveSession
   // Mounts /api/_test/* so tests can watch the request pipeline; never on in production.
   enableTestRoutes?: boolean
@@ -31,19 +42,26 @@ const OPENAPI_CONFIG = {
   info: { title: 'Foresight API', version: '0.1.0' },
 }
 
-const createTestRoutesFor = (deps: AppDeps): OpenAPIHono<AppEnv> =>
+// Without auth there is no session store to read, so every request is anonymous.
+const sessionResolverOf = (deps: AppDeps): ResolveSession =>
+  deps.resolveSession ??
+  (deps.auth ? createResolveSession({ auth: deps.auth, db: deps.db }) : noSession)
+
+const createTestRoutesFor = (deps: AppDeps, resolveSession: ResolveSession): OpenAPIHono<AppEnv> =>
   createTestRoutes({
-    resolveSession: deps.resolveSession ?? noSession,
+    resolveSession,
     hooks: deps.pipelineTestHooks ?? { findWidget: () => null },
   })
 
 /**
  * Builds the whole HTTP surface. Order matters: request id first (every response carries it,
- * including errors), then the access log, then the error boundary, then the routes, then the
- * SPA fallback so unknown /api paths still end at the 404 boundary.
+ * including errors), then the access log, then the error boundary, then better-auth's own
+ * endpoints, then the routes, then the SPA fallback so unknown /api paths still end at the 404
+ * boundary.
  */
 export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   const app = new OpenAPIHono<AppEnv>({ defaultHook: validationHook })
+  const resolveSession = sessionResolverOf(deps)
 
   app.use('*', requestIdMiddleware({ logger: deps.logger }))
   app.use('*', accessLogMiddleware())
@@ -51,8 +69,32 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   app.onError(onError)
   app.notFound(onNotFound)
 
+  if (deps.auth) {
+    const auth = deps.auth
+    app.on(['GET', 'POST'], '/api/auth/*', (c) => auth.handler(c.req.raw))
+  }
+
   app.route('/', createHealthRoutes({ clock: deps.clock, dbKind: deps.dbKind, db: deps.db }))
-  if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps))
+  app.route(
+    '/',
+    createMeRoutes({
+      resolveSession,
+      meService: createMeService({
+        db: deps.db,
+        userQueries,
+        organizationQueries,
+        employeeUserQueries,
+      }),
+    }),
+  )
+  app.route(
+    '/',
+    createEmployeeRoutes({
+      resolveSession,
+      employeeService: createEmployeeService({ db: deps.db, employeeQueries }),
+    }),
+  )
+  if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps, resolveSession))
 
   app.doc31('/api/openapi.json', OPENAPI_CONFIG)
   app.get('/api/docs', swaggerUI<AppEnv>({ url: '/api/openapi.json' }))
