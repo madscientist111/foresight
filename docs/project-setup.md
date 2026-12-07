@@ -332,6 +332,35 @@ Previews return a `fingerprint`; the matching write sends it back and gets 409 `
 
 Top-level lists (`/departments`, `/work-locations`, `/groups`, `/categories`, `/policies`, `/employees`) take `query` (case-insensitive substring search over named fields), named filters, `sortBy`, `sortOrder` (`asc` | `desc`), `cursor` and `limit` (1..500, default 50); unknown parameters are refused (`listQuerySchema` in `packages/contracts/src/list.ts`). Pagination is keyset on (sort value, id): the cursor is base64url JSON of `[sortValue, id]` (`src/api/list.ts`), the response is `{ items, nextCursor }`. Sub-resource lists (`/employees/{id}/versions`, `/groups/{id}/members`) return `{ items }` with every row.
 
+## Define API (step 5, part B)
+
+Rules, overrides and category defaults, all under `/api`, HR only. Request and response schemas: `packages/contracts/src/rules.ts`. Routes: `src/api/routes/rules.routes.ts`, `overrides.routes.ts`, `category-defaults.routes.ts`; services in `src/define/` (`rule.service.ts`, `override.service.ts`, `category-default.service.ts`).
+
+### Rules
+
+- `POST /rules/preview` takes `{ ruleId?, draft }` or `{ ruleId, end: { validTo } }` and returns `{ evaluatedOn, matchCount, changes, overlaps, warnings, fingerprint }`. The calculation is one pure function, `computeRulePreview` (`src/define/rule-preview.ts`), over the loaded company context, every employee's timeline and the rows read; `withDraftRule` (`src/derive/draft.ts`) splices the draft (or the end) into the context. The save runs the same function inside its transaction and compares fingerprints.
+- `evaluatedOn = max(today, draft.validFrom)` (for an end, `max(today, validTo)`). `overlaps` compares the draft with every other candidate in a `one` category, per employee: `wins` / `loses` by the Resolver's ranking, `tie` when only the rule-id step would separate them and the policies differ. A new rule previews under the id `ffff...` because its real UUIDv7, made at save time, also sorts after every existing rule.
+- Fingerprint rows: every current version of the rule, the current `employee_versions` rows of every employee the old or the new version matches on `evaluatedOn`, and the version of every other rule it overlaps with. The last part also makes a retried create fail with `stale_preview` instead of creating the rule twice (when the rule matches anyone).
+- `POST /rules { draft, fingerprint }`, `POST /rules/{id}/versions { draft, fingerprint, expectedVersion }`, `POST /rules/{id}/end { validTo, fingerprint }`. Check order: draft validation (`invalid_rule`, `two_policies_one_category`) -> rule row locked, `expectedVersion` against `latestVersion` (`version_conflict`) -> fingerprint (`stale_preview`) -> any `tie` (`priority_required`, the detail names the other rule).
+- Version numbers: every inserted `rule_versions` row needs its own number (the unique index covers superseded rows too). A save numbers the head and tail pieces the splice keeps first and the draft last, so `latestVersion` (max over all rows) always names the version HR saved, and the next save sends it as `expectedVersion`. The rule's name lives on `rules` and is updated in place when a version renames it.
+- Scale path: a preview loads every employed employee's timeline (fine at prototype scale, a few batched queries). At scale the employee set would first be narrowed in SQL from the draft's and the old version's include conditions, the way the Recompute `rule:` job already does (`src/recompute/affected.ts`).
+
+### Overrides and category defaults
+
+- `POST /overrides` copies `category_id` and `single` from the policy; a block in a `one` category is 422 `block_on_one_category` before the insert (the CHECK is the backstop); overlaps are 409 `override_conflict` from the exclusion constraints. `PATCH /overrides/{id} { validTo }` supersedes and re-inserts; the job starts at the earlier of the old and new end, capped at today. `GET /employees/{id}/overrides?includeEnded=`.
+- `POST /categories/{id}/defaults { policyId, validFrom, validTo? }` splices the new range over the current defaults (head and tail rows keep the old policy) and queues `cat:<id>` from `min(validFrom, today)`. Only for `one` categories (422 `default_on_many_category`); the policy must be a live policy of that category (422 `policy_not_in_category`).
+
+| Status | Code                        | When                                                               |
+| ------ | --------------------------- | ------------------------------------------------------------------ |
+| 422    | `invalid_rule`              | the draft fails the field catalogue, names unknown ids or policies |
+| 422    | `two_policies_one_category` | the draft gives two policies of one `one` category                 |
+| 422    | `priority_required`         | the save would tie with another rule at the rule-id step           |
+| 422    | `nothing_to_end`            | no current version of the rule reaches the end date                |
+| 422    | `block_on_one_category`     | a block override in a `one` category                               |
+| 422    | `policy_archived`           | an override on an archived policy                                  |
+| 422    | `default_on_many_category`  | a default for a `many` category                                    |
+| 422    | `policy_not_in_category`    | a default whose policy is missing, archived or of another category |
+
 ## Read and audit API (step 7)
 
 Reads only; no route here writes anything. Routes in `src/api/routes/` (`policies-read`, `feed`, `audit`), services in `src/read/` (built by `createReadServices` in `src/read/wiring.ts`), schemas in `packages/contracts/src/reads.ts`. HR only, except `GET /api/me/policies` (any member).
