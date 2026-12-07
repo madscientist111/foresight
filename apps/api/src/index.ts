@@ -2,13 +2,21 @@ import { fileURLToPath } from 'node:url'
 import { serve, type ServerType } from '@hono/node-server'
 import { createApp } from './app.js'
 import { createAuth } from './auth/auth.js'
-import { createDb } from './db/client.js'
+import { createDb, type DbKind } from './db/client.js'
 import { runMigrations } from './db/migrate.js'
 import { seed } from './db/seed.js'
-import { SEED_COMPANY_NAME, SEED_PASSWORD, SEED_USERS, type SeedUser } from './db/seed-data.js'
+import {
+  GLOBEX_COMPANY_ID,
+  SEED_COMPANY_ID,
+  SEED_COMPANY_NAME,
+  SEED_PASSWORD,
+  SEED_USERS,
+  type SeedUser,
+} from './db/seed-data.js'
 import type { Role } from './api/context.js'
 import { clockFromEnv } from './lib/clock.js'
 import { createLogger } from './lib/logger.js'
+import { createRecompute, enqueueStartupJobs } from './recompute/index.js'
 
 const DEFAULT_PORT = 8787
 
@@ -42,6 +50,18 @@ const readAuthSecret = (): string => {
 
   logger.warn('BETTER_AUTH_SECRET is not set; using the development default')
   return DEV_AUTH_SECRET
+}
+
+// LLD: 4 workers on Postgres; PGlite has one connection, so more workers would only queue on it.
+const readWorkerCount = (kind: DbKind): number => {
+  const raw = process.env.RECOMPUTE_WORKERS
+  if (raw === undefined || raw === '') return kind === 'postgres' ? 4 : 1
+
+  const count = Number(raw)
+  if (!Number.isInteger(count) || count < 1 || count > 64) {
+    throw new Error(`RECOMPUTE_WORKERS must be an integer between 1 and 64; got "${raw}"`)
+  }
+  return count
 }
 
 const isPinned = (clock: ReturnType<typeof clockFromEnv>): boolean => clock.setToday !== undefined
@@ -96,6 +116,17 @@ const startServer = async (): Promise<void> => {
   )
   console.log(`Sign in (password ${SEED_PASSWORD}): ${describeSeedUsers()}`)
 
+  // The seed writes inputs only: the first start resolves everyone, and the queue is drained before
+  // the server listens so the first page already shows stored assignments.
+  const recompute = createRecompute({ db: handle.db, clock, logger })
+  const startupJobs = await enqueueStartupJobs({
+    db: handle.db,
+    clock,
+    companyIds: [SEED_COMPANY_ID, GLOBEX_COMPANY_ID],
+  })
+  const drained = await recompute.drain()
+  console.log(`Recompute: ${startupJobs.length} start-up jobs queued, ${drained} jobs run`)
+
   const app = createApp({
     db: handle.db,
     dbKind: handle.kind,
@@ -106,6 +137,7 @@ const startServer = async (): Promise<void> => {
   })
 
   const server: ServerType = serve({ fetch: app.fetch, port })
+  recompute.startWorkers({ count: readWorkerCount(handle.kind) })
   const today = isPinned(clock) ? `${clock.today()} pinned` : `${clock.today()} real`
   console.log(
     `Foresight running at http://localhost:${port}  (today: ${today}, db: ${handle.kind})`,
@@ -118,6 +150,7 @@ const startServer = async (): Promise<void> => {
 
     logger.info('shutting down', { signal })
     server.close()
+    await recompute.stop()
     await handle.close()
   }
 

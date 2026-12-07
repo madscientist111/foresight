@@ -13,13 +13,13 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 | R7 | `one` category, no rule matches | Resolve | Default policy with `source = default`; without a default, a gap | 1 | #14 | pass |
 | R8 | Hire 2024-01-31; rule `tenure_months gte 1` | Resolve 2024-02-28 and 2024-02-29 | Not matched on 28 Feb; matched on 29 Feb; Recompute boundary is 29 Feb | 1 | #14 | pass |
 | C1 | Sam hired 2024-12-07; rule tenure >= 24 months -> 20 days | Nightly for 2026-12-07 | 15-day row ends, 20-day row starts on 2026-12-07; one `assignment_changes` row dated 2026-12-07 | 1 | #19 | todo |
-| C2 | Priya's state entered as TX from 1 Jul; really CA | Correction (`mode: correction`) | TX rows superseded; assignments from 1 Jul rewritten; `GET /employees/:id?knownAt=` before the fix shows TX | 1 | #16, #17 | todo |
-| C3 | Dana is Ana's only report; Ana has manager training via `manages_anyone` | Offboard Dana | Dana and Ana recomputed; Ana loses the training from Dana's last day | 1 | #17 | todo |
-| C4 | Rule version starting 2027-01-01 saved in December | Save | Job writes nothing new; no stored row starts after today; nightly on 1 Jan applies it | 1 | #17, #19 | todo |
-| C5 | Sam's pin is shortened to end today | `PATCH /overrides/:id` | Recompute from today; pin no longer applies today | 1 | #17 | todo |
-| C6 | Any job | Run it twice | Second run writes nothing (no rows, no change rows) | 1 | #17 | todo |
-| C7 | Category default changes from 1 Mar | Save default | `cat:` job from 1 Mar; rows before 1 Mar untouched | 1 | #16, #17 | todo |
-| C8 | Worker crashes mid-batch | Lock older than 5 minutes | Batch re-queued (or merged into a queued one); finished employees write nothing on rerun | 1 | #17 | todo |
+| C2 | Priya's state entered as TX from 1 Jul; really CA | Correction (`mode: correction`) | TX rows superseded; assignments from 1 Jul rewritten; `GET /employees/:id?knownAt=` before the fix shows TX | 1 | #16, #17 | todo (#17 output pass: worker.test.ts C2; correction route and knownAt are #16/#18) |
+| C3 | Dana is Ana's only report; Ana has manager training via `manages_anyone` | Offboard Dana | Dana and Ana recomputed; Ana loses the training from Dana's last day | 1 | #17 | pass (#17 output: worker.test.ts C3; the offboard route is #16) |
+| C4 | Rule version starting 2027-01-01 saved in December | Save | Job writes nothing new; no stored row starts after today; nightly on 1 Jan applies it | 1 | #17, #19 | todo (#17 pass: worker.test.ts C4 writes nothing; nightly on 1 Jan is #19) |
+| C5 | Sam's pin is shortened to end today | `PATCH /overrides/:id` | Recompute from today; pin no longer applies today | 1 | #17 | pass (#17 output: worker.test.ts C5; the PATCH route is #16) |
+| C6 | Any job | Run it twice | Second run writes nothing (no rows, no change rows) | 1 | #17 | pass |
+| C7 | Category default changes from 1 Mar | Save default | `cat:` job from 1 Mar; rows before 1 Mar untouched | 1 | #16, #17 | todo (#17 output pass: worker.test.ts C7; the save-default route is #16) |
+| C8 | Worker crashes mid-batch | Lock older than 5 minutes | Batch re-queued (or merged into a queued one); finished employees write nothing on rerun | 1 | #17 | pass |
 | A1 | Two HR admins save the same rule at once | Both commit | One merged job; the stale save without the new `expectedVersion` gets 409 `version_conflict` | 1 | #16 | todo |
 | A2 | HR previews; another input changes; HR confirms | Confirm | 409 `stale_preview` | 1 | #16 | todo |
 | A3 | New hire starting 2027-01-05 | `POST /employees/preview`, then read 2026-12-20 after creation | Preview shows their policies; read on 2026-12-20 shows none | 1 | #16, #18 | todo |

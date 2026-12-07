@@ -54,3 +54,35 @@ export const assignmentChangeQueries = {
   getAssignmentChangeBySeq,
   listChangesForEmployee,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Recompute writers (Step 6). Only `src/recompute/` may import them (AGENTS.md convention 9).
+// ---------------------------------------------------------------------------------------------
+
+/** The change rows of one Recompute write; nothing is written for an empty list. */
+export const insertAssignmentChanges = async (
+  ex: Executor,
+  companyId: string,
+  rows: Omit<NewAssignmentChange, 'companyId' | 'seq'>[],
+): Promise<void> => {
+  if (rows.length === 0) return
+
+  await ex.insert(assignmentChanges).values(rows.map((row) => ({ ...row, companyId })))
+}
+
+/** Every change of the company in feed order (tests and the spike read it). */
+export const listChangesForCompany = async (
+  ex: Executor,
+  companyId: string,
+): Promise<AssignmentChange[]> =>
+  ex
+    .select()
+    .from(assignmentChanges)
+    .where(eq(assignmentChanges.companyId, companyId))
+    .orderBy(asc(assignmentChanges.seq))
+
+/** The Step 6 Recompute writer's change queries, grouped so a service can take them as one. */
+export const recomputeAssignmentChangeQueries = {
+  insertAssignmentChanges,
+  listChangesForCompany,
+}
