@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, ilike, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import {
   employees,
@@ -204,4 +204,70 @@ export const employeeQueries = {
   listEmployees,
   countEmployees,
   listEmployeesPage,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7): paging the ids of a set of people and resolving them. They only
+// read. `ids` is a restriction, so an explicitly empty list asks for no rows and runs no query.
+// ---------------------------------------------------------------------------------------------
+
+/** One page of employee ids of the company, in id order; the caller asks for `limit + 1`. */
+export const listEmployeeIdsPage = async (
+  ex: Executor,
+  companyId: string,
+  opts: { ids?: readonly string[]; afterId?: string; limit: number },
+): Promise<string[]> => {
+  if (opts.ids !== undefined && opts.ids.length === 0) return []
+
+  const rows = await ex
+    .select({ id: employees.id })
+    .from(employees)
+    .where(
+      and(
+        eq(employees.companyId, companyId),
+        opts.ids === undefined ? undefined : inArray(employees.id, opts.ids),
+        opts.afterId === undefined ? undefined : gt(employees.id, opts.afterId),
+      ),
+    )
+    .orderBy(asc(employees.id))
+    .limit(opts.limit + 1)
+  return rows.map((row) => row.id)
+}
+
+/** The asked people of the company that exist, in id order; nothing is written for an empty list. */
+export const listEmployeesByIds = async (
+  ex: Executor,
+  companyId: string,
+  ids: readonly string[],
+): Promise<Employee[]> => {
+  if (ids.length === 0) return []
+
+  return ex
+    .select()
+    .from(employees)
+    .where(and(eq(employees.companyId, companyId), inArray(employees.id, ids)))
+    .orderBy(asc(employees.id))
+}
+
+/** The subset of `ids` that belongs to the company, in id order; [] for an empty list, no query. */
+export const listExistingEmployeeIds = async (
+  ex: Executor,
+  companyId: string,
+  ids: readonly string[],
+): Promise<string[]> => {
+  if (ids.length === 0) return []
+
+  const rows = await ex
+    .select({ id: employees.id })
+    .from(employees)
+    .where(and(eq(employees.companyId, companyId), inArray(employees.id, ids)))
+    .orderBy(asc(employees.id))
+  return rows.map((row) => row.id)
+}
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readEmployeeQueries = {
+  listEmployeeIdsPage,
+  listEmployeesByIds,
+  listExistingEmployeeIds,
 }

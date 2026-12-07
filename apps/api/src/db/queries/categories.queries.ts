@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, or } from 'drizzle-orm'
 import { categories, type Category, type NewCategory } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { keysetAfter, likePattern } from './helpers.js'
@@ -108,3 +108,26 @@ export const categoryQueries = {
   countCategories,
   listCategoriesPage,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7). They only read.
+// ---------------------------------------------------------------------------------------------
+
+/** The subset of `ids` that belongs to the company, in id order; [] for an empty list, no query. */
+export const listExistingCategoryIds = async (
+  ex: Executor,
+  companyId: string,
+  ids: readonly string[],
+): Promise<string[]> => {
+  if (ids.length === 0) return []
+
+  const rows = await ex
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.companyId, companyId), inArray(categories.id, ids)))
+    .orderBy(asc(categories.id))
+  return rows.map((row) => row.id)
+}
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readCategoryQueries = { listExistingCategoryIds }

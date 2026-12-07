@@ -114,6 +114,32 @@ export const listVersionsOfRuleFrom = async (
 /** The Step 6 Recompute rule-version lookups, grouped so a service can take them as one. */
 export const recomputeRuleVersionQueries = { listVersionsOfRuleFrom }
 
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7). They only read.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The asked rule versions with the name of their rule, superseded ones included: an explanation
+ * names the versions a decision was made with, which may already be superseded. [] for no ids.
+ */
+export const listRuleVersionsWithNamesByIds = async (
+  ex: Executor,
+  companyId: string,
+  ids: readonly string[],
+): Promise<RuleVersionWithName[]> => {
+  if (ids.length === 0) return []
+
+  return ex
+    .select({ ...getTableColumns(ruleVersions), ruleName: rules.name })
+    .from(ruleVersions)
+    .innerJoin(rules, and(eq(rules.id, ruleVersions.ruleId), eq(rules.companyId, companyId)))
+    .where(and(eq(ruleVersions.companyId, companyId), inArray(ruleVersions.id, ids)))
+    .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.version), asc(ruleVersions.id))
+}
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readRuleVersionQueries = { listRuleVersionsWithNamesByIds }
+
 /**
  * Current rule versions that start or end inside `span` (both ends inclusive). A version boundary
  * means the policies that version resolves to may have changed, so the rule needs a new job.
