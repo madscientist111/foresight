@@ -1,4 +1,4 @@
-import { and, asc, between, eq, gt, inArray, isNull, getTableColumns, or } from 'drizzle-orm'
+import { and, asc, between, eq, gt, inArray, isNull, getTableColumns, max, or } from 'drizzle-orm'
 import { ruleVersions, rules, type NewRuleVersion, type RuleVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -167,3 +167,65 @@ export const listRuleVersionBoundariesBetween = async (
       ),
     )
     .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.validFrom), asc(ruleVersions.id))
+
+/** The highest version number the rule ever had, superseded rows included; 0 for none. */
+export const getLatestRuleVersionNumber = async (
+  ex: Executor,
+  companyId: string,
+  ruleId: string,
+): Promise<number> => {
+  const rows = await ex
+    .select({ value: max(ruleVersions.version) })
+    .from(ruleVersions)
+    .where(and(eq(ruleVersions.companyId, companyId), eq(ruleVersions.ruleId, ruleId)))
+  return rows[0]?.value ?? 0
+}
+
+/** The highest version number of each rule, superseded rows included; [] for an empty id list. */
+export const listLatestVersionNumbers = async (
+  ex: Executor,
+  companyId: string,
+  ruleIds: string[],
+): Promise<{ ruleId: string; latest: number }[]> => {
+  if (ruleIds.length === 0) return []
+
+  const rows = await ex
+    .select({ ruleId: ruleVersions.ruleId, latest: max(ruleVersions.version) })
+    .from(ruleVersions)
+    .where(and(eq(ruleVersions.companyId, companyId), inArray(ruleVersions.ruleId, ruleIds)))
+    .groupBy(ruleVersions.ruleId)
+  return rows.map((row) => ({ ruleId: row.ruleId, latest: row.latest ?? 0 }))
+}
+
+/** Every version row of the rule, current and superseded, by version number. */
+export const listVersionsForRule = async (
+  ex: Executor,
+  companyId: string,
+  ruleId: string,
+): Promise<RuleVersion[]> =>
+  ex
+    .select()
+    .from(ruleVersions)
+    .where(and(eq(ruleVersions.companyId, companyId), eq(ruleVersions.ruleId, ruleId)))
+    .orderBy(asc(ruleVersions.version), asc(ruleVersions.id))
+
+/** The current versions of several rules at once; [] for an empty id list. */
+export const listCurrentVersionsForRules = async (
+  ex: Executor,
+  companyId: string,
+  ruleIds: string[],
+): Promise<RuleVersion[]> => {
+  if (ruleIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(ruleVersions)
+    .where(
+      and(
+        eq(ruleVersions.companyId, companyId),
+        inArray(ruleVersions.ruleId, ruleIds),
+        isNull(ruleVersions.supersededAt),
+      ),
+    )
+    .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.validFrom), asc(ruleVersions.id))
+}

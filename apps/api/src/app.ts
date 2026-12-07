@@ -22,6 +22,9 @@ import { createMeRoutes } from './api/routes/me.routes.js'
 import { createMembershipRoutes } from './api/routes/memberships.routes.js'
 import { createPoliciesReadRoutes } from './api/routes/policies-read.routes.js'
 import { createReferenceRoutes } from './api/routes/reference.routes.js'
+import { createRuleRoutes } from './api/routes/rules.routes.js'
+import { createOverrideRoutes } from './api/routes/overrides.routes.js'
+import { createCategoryDefaultRoutes } from './api/routes/category-defaults.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
 import { createNightlyRoutes } from './api/routes/nightly.routes.js'
@@ -105,6 +108,9 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   app.route('/', createEmployeeRoutes(defineDeps))
   app.route('/', createEmployeeChangeRoutes(defineDeps))
   app.route('/', createMembershipRoutes(defineDeps))
+  app.route('/', createRuleRoutes(defineDeps))
+  app.route('/', createOverrideRoutes(defineDeps))
+  app.route('/', createCategoryDefaultRoutes(defineDeps))
   // The read and audit API (Step 7): reads only, never writes.
   const readDeps: ReadRouteDeps = { resolveSession, db: deps.db, clock: deps.clock }
   app.route('/', createPoliciesReadRoutes(readDeps))

@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import {
   policies,
   ruleVersionPolicies,
@@ -98,3 +98,23 @@ export const listPolicyIdsOfRule = async (
 
 /** The Step 6 Recompute rule-version policy lookups, grouped so a service can take them as one. */
 export const recomputeRuleVersionPolicyQueries = { listPolicyIdsOfRule }
+
+/** The policies of several rule versions at once; [] for an empty id list. */
+export const listPoliciesForRuleVersions = async (
+  ex: Executor,
+  companyId: string,
+  ruleVersionIds: string[],
+): Promise<RuleVersionPolicy[]> => {
+  if (ruleVersionIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(ruleVersionPolicies)
+    .where(
+      and(
+        eq(ruleVersionPolicies.companyId, companyId),
+        inArray(ruleVersionPolicies.ruleVersionId, ruleVersionIds),
+      ),
+    )
+    .orderBy(asc(ruleVersionPolicies.ruleVersionId), asc(ruleVersionPolicies.policyId))
+}
