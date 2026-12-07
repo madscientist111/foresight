@@ -1,10 +1,10 @@
 # Foresight: policy assignments
 
-Author: <NAME>
+Author: Devanshu Bhatt
 
 Demo video: <LINK>
 
-Code walkthrough video: <LINK>
+Development recording: <LINK>
 
 Foresight decides which HR policies (pay schedule, vacation, holiday calendar, app access, trainings) apply to each employee on any date.
 HR defines rules, overrides and defaults; the system resolves them per employee and per day, stores the answer, and recomputes it when an input changes.
@@ -137,7 +137,7 @@ Unit tests cover the pure code (Resolver, tenure, `changedFrom`, segment merge, 
 
 ## How it works
 
-Three stages: **define -> recompute -> read**. Diagrams: [docs/architecture.md](docs/architecture.md). Full design: [docs/LLD.md](docs/LLD.md). Schema: [docs/schema.dbml](docs/schema.dbml) (paste into dbdiagram.io). Setup details and decisions: [docs/project-setup.md](docs/project-setup.md).
+Three stages: **define -> recompute -> read**. **The design (HLD, LLD and architecture diagram, five pages) is [docs/DESIGN.md](docs/DESIGN.md).** Everything else in `docs/` is supporting material, not part of the five pages: more diagrams in [docs/architecture.md](docs/architecture.md), the long-form LLD in [docs/LLD.md](docs/LLD.md). Schema: [docs/schema.dbml](docs/schema.dbml) (paste into dbdiagram.io). Setup details and decisions: [docs/project-setup.md](docs/project-setup.md).
 
 **Define.** HR writes inputs:
 
