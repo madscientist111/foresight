@@ -1,0 +1,32 @@
+{
+  "name": "@foresight/api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "db:generate": "drizzle-kit generate"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "drizzle-kit": "0.31.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@foresight/contracts": "workspace:*",
+    "@hono/node-server": "2.1.11",
+    "@hono/swagger-ui": "0.6.3",
+    "@hono/zod-openapi": "1.6.4",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "pg": "8.23.1",
+    "uuid": "14.0.3",
+    "zod": "4.6.7"
+  }
+}

@@ -27,7 +27,7 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 | A5 | A block override on a `one` category | `POST /overrides` | 422 `block_on_one_category` | 1 | #16 | todo |
 | A6 | User of company A | Reads an employee of company B by ID | 404 | 1 | #15 | todo |
 | A7 | Employee role | Calls an HR route | 403; `/me/policies` returns only their own record | 1 | #15, #18 | todo |
-| A8 | Any error response | | Has `X-Request-Id` header and `requestId` in the Problem Details body | 1 | #12 | todo |
+| A8 | Any error response | | Has `X-Request-Id` header and `requestId` in the Problem Details body | 1 | #12 | pass (`apps/api/test/errors.test.ts`) |
 | F1 | A consumer polls the change feed while a batch is committing | Read `/assignment-changes` | Rows newer than 30 s are held back; no row is ever skipped | 1 | #18 | todo |
 | F2 | Stored and on-demand answers | Compare `derive`+Resolver vs stored rows on fixture dates | Identical | 1 | #18 | todo |
 | U1 | Seeded HR admin | Signs in on the web app | Lands on HR today with attention tiles and today's changes | 1 (Playwright) | #21 | todo |
