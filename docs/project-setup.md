@@ -130,7 +130,7 @@ docker compose -p foresight-step2 down
 
 Workflow: change `apps/api/src/db/schema/*.ts`, then `pnpm --filter @foresight/api exec drizzle-kit generate --name=<what>`; anything Drizzle cannot express goes in a new `--custom` migration. Migrations are applied by `runMigrations` at start-up and in every test database. Never `drizzle-kit push`.
 
-Schema files: `schema/enums.ts`, `reference.ts` (departments, work_locations, groups, categories, policies, category_defaults), `inputs.ts` (employees, employee_versions, group_memberships, rules, rule_versions, rule_version_policies, rule_condition_groups, rule_conditions, overrides), `outputs.ts` (policy_assignments, assignment_changes), `system.ts` (recompute_jobs, events, nightly_runs). IDs are `uuid` with no default (the app passes UUIDv7); `assignment_changes.seq` is an identity. `company_id`, `user_id`, `created_by`, `recorded_by` and `actor_id` are `text` with no foreign key until the better-auth tables arrive in step 4.
+Schema files: `schema/enums.ts`, `reference.ts` (departments, work_locations, groups, categories, policies, category_defaults), `inputs.ts` (employees, employee_versions, group_memberships, rules, rule_versions, rule_version_policies, rule_condition_groups, rule_conditions, overrides), `outputs.ts` (policy_assignments, assignment_changes), `system.ts` (recompute_jobs, events, nightly_runs). IDs are `uuid` with no default (the app passes UUIDv7); `assignment_changes.seq` is an identity. `company_id`, `user_id`, `created_by`, `recorded_by` and `actor_id` are `text`; since step 4 every `company_id` references `organization.id` and the other four reference `user.id` (migration `0003_auth.sql`). `schema/auth.ts` holds the better-auth tables (see Auth below).
 
 ### Constraint names (the API maps these to typed errors)
 
@@ -162,7 +162,8 @@ Exclusion constraints (SQLSTATE `23P01`) use `daterange(valid_from, valid_to)` w
 
 ```ts
 const fx = createFixtures(db)
-const co = await fx.company({ timezone: 'America/Los_Angeles' }) // { companyId, timezone }; no row until step 4
+const co = await fx.company({ timezone: 'America/Los_Angeles' }) // { companyId, timezone }; inserts the organization row
+const hr = await fx.user(co, { email: 'hr@x.test', role: 'hr_admin', password: 'pw-12345678' }) // needs createFixtures(db, { auth })
 const eng = await fx.department(co, 'Engineering') // id
 const pay = await fx.category(co, { key: 'pay_schedule', cardinality: 'one' }) // { id, key, cardinality }
 const monthly = await fx.policy(co, pay, 'Monthly') // { id, categoryId, single }
@@ -205,7 +206,7 @@ Employee defaults: full_time, salaried, US/CA, level 50, ic, office, no location
 
 `seed()` (`src/db/seed.ts`, data in `src/db/seed-data.ts`) runs on every start. It creates the demo company under the fixed id `SEED_COMPANY_ID` in one transaction and does nothing when that company's `pay_schedule` category already exists. It writes inputs only; Recompute fills `policy_assignments` later. Start-up prints one line with the counts. All dates are absolute (demo today is 2026-12-06).
 
-- Company: Acme Inc, `America/Los_Angeles` (in seed data; the organization row comes with step 4)
+- Company: Acme Inc (organization row, slug `acme`), `America/Los_Angeles`. A second company, Globex (slug `globex`, `Europe/London`), has two employees (Alice Moore, Ben Carter) so cross-company isolation can be shown.
 - Departments: Engineering, Sales, People, Finance. Locations: SF HQ (US/CA), Austin (US/TX), London (GB), Berlin (DE). Groups: Security champions, Figma beta.
 - Categories: pay_schedule (one: Weekly, Bi-weekly, Semi-monthly, Monthly; default Monthly), vacation (one: 15 days, 20 days, Executive flexible; default 15 days), holiday_calendar (one: US holidays, UK holidays; no default), app_access (many: Slack, GitHub, Figma, Salesforce), trainings (many: Security basics, CA meal break, Manager training).
 - Rules: California semi-monthly, US bi-weekly (v1 2020-01-01..2024-01-01 priority null; v2 from 2024-01-01 priority 10), US hourly weekly, Contractor monthly, Two-year vacation (priority 5), Executive vacation (priority 1), US holidays, UK holidays, Everyone basics, Engineering tools (excludes contractors), Design tools (two include groups), Sales tools, CA meal break, Manager training.
@@ -223,6 +224,45 @@ Employee defaults: full_time, salaried, US/CA, level 50, ic, office, no location
 | Maya Patel   | GB, London: UK holidays, default Monthly                                                                                                                                              |
 | Tom Rivera   | offboarded: one version 2022-04-01..2026-10-01                                                                                                                                        |
 | 10 more      | Raj Mehta, Carlos Ruiz, Fatima Noor (managers), Ethan Brooks (Security champions), Olivia Park (part time), Leo Martins (intern), Hannah Schultz, Ben Okafor, Zoe Adams, Kenji Tanaka |
+
+## Auth and tenancy (step 4)
+
+better-auth 1.7.29 with email and password and the organization plugin. A company is a better-auth organization; its id is the `company_id` on every row. Public sign-up and organization creation are switched off: users, organizations and memberships are made by the seed and the test fixtures (`createAuthUser` in `src/auth/users.ts` uses better-auth's own adapter and password hasher).
+
+- `src/auth/auth.ts`: `createAuth({ db, secret, baseURL, trustedOrigins? })`, on the app's Drizzle handle (PGlite or Postgres). Ids come from `uuidv7()`. Organization gets an extra `timezone` column (IANA, default `America/Los_Angeles`); organization, member and invitation get `updated_at`. Roles: `owner`, `hr_admin`, `employee` (`src/auth/roles.ts`).
+- The handler is mounted at `/api/auth/*` (GET and POST). Sign in: `POST /api/auth/sign-in/email` `{ email, password }`; switch company: `POST /api/auth/organization/set-active` `{ organizationId }`. better-auth checks the `Origin` header on cookie-carrying POSTs: it must be the base URL or a trusted origin (`http://localhost:5173` for the Vite dev server).
+- A new session gets the user's oldest membership as its active company, so sign-in alone is enough for a one-company user.
+- `resolveSession` (`src/auth/session.ts`) reads the better-auth session from the request headers. No session: 401 `unauthenticated`. No active company or no membership in it: 403 `no_active_company`. Otherwise `companyId` = the session's active organization and `role` = the member row's role, read on every request (a demotion applies to the next request).
+- `companyId` comes only from the session, never from a header, query or body. Every query takes it, so a record of another company loads as nothing and the route answers 404 (not 403).
+- Route access (`src/api/access.ts`): `hrOnly` = owner or hr_admin, for every HR route; `anyMember` adds employee, for `/api/me/*` only.
+
+Schema generation (better-auth CLI, then drizzle-kit), from `apps/api`:
+
+```sh
+pnpm dlx auth@1.7.29 generate --config src/auth/cli.ts --output src/db/schema/auth.ts --yes
+pnpm exec prettier --write src/db/schema/auth.ts
+pnpm exec drizzle-kit generate --name=<what>
+```
+
+`src/auth/cli.ts` exists only for the CLI (a static `auth` on a mock database). After regenerating, re-add the hand-written unique index `member_organization_user_uq` marked in `schema/auth.ts`.
+
+| Variable             | Default                   | Meaning                                                       |
+| -------------------- | ------------------------- | ------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET` | fixed development value   | Signs session cookies; a warning is logged when it is not set |
+| `BETTER_AUTH_URL`    | `http://localhost:<PORT>` | Base URL better-auth builds URLs and checks origins against   |
+
+Seed users (password `foresight-demo` for all):
+
+| Email             | Name         | Company and role                  | Employee record |
+| ----------------- | ------------ | --------------------------------- | --------------- |
+| `hr@acme.test`    | Hana Ito     | Acme, hr_admin                    | none            |
+| `owner@acme.test` | Grace Chen   | Acme, owner                       | Grace Chen      |
+| `priya@acme.test` | Priya Sharma | Acme, employee                    | Priya Sharma    |
+| `sam@acme.test`   | Sam Lee      | Acme, employee                    | Sam Lee         |
+| `hr@globex.test`  | Gil Bates    | Globex, hr_admin                  | none            |
+| `multi@acme.test` | Morgan Lee   | Acme hr_admin and Globex hr_admin | none            |
+
+Routes so far: `GET /api/me` (any member) returns the user, the active company, the role and the caller's `employeeId` in that company; `GET /api/employees/{id}` (HR only) returns `{ id, fullName, email }` (Step 5 extends it).
 
 ## Tracing a request by its ID
 

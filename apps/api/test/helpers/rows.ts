@@ -1,3 +1,4 @@
+import { organization } from '../../src/db/schema/auth.js'
 import type { Executor } from '../../src/db/types.js'
 import { uuidv7 } from '../../src/lib/uuid.js'
 import {
@@ -53,6 +54,28 @@ import {
 
 /** Fixed clock value for rows that need `recorded_at`; tests never read the wall clock. */
 export const TEST_RECORDED_AT = new Date('2026-12-06T12:00:00Z')
+
+/**
+ * Every `company_id` column has a foreign key to `organization.id`, so each test company needs an
+ * organization row before any of its rows go in. Returns the id it wrote under.
+ */
+export const insertCompanyRow = async (
+  ex: Executor,
+  companyId: string = uuidv7(),
+): Promise<string> =>
+  (
+    await ex
+      .insert(organization)
+      .values({
+        id: companyId,
+        name: `Company ${companyId.slice(-6)}`,
+        slug: `co-${companyId.replaceAll('-', '')}`,
+        timezone: 'America/Los_Angeles',
+        createdAt: TEST_RECORDED_AT,
+        updatedAt: TEST_RECORDED_AT,
+      })
+      .returning()
+  )[0]!.id
 
 export const insertDepartmentRow = async (
   ex: Executor,

@@ -1,14 +1,22 @@
 import { fileURLToPath } from 'node:url'
 import { serve, type ServerType } from '@hono/node-server'
 import { createApp } from './app.js'
+import { createAuth } from './auth/auth.js'
 import { createDb } from './db/client.js'
 import { runMigrations } from './db/migrate.js'
 import { seed } from './db/seed.js'
-import { SEED_COMPANY_NAME } from './db/seed-data.js'
+import { SEED_COMPANY_NAME, SEED_PASSWORD, SEED_USERS, type SeedUser } from './db/seed-data.js'
+import type { Role } from './api/context.js'
 import { clockFromEnv } from './lib/clock.js'
 import { createLogger } from './lib/logger.js'
 
 const DEFAULT_PORT = 8787
+
+// Fixed, so a fresh clone starts without a .env; any deployment sets BETTER_AUTH_SECRET.
+const DEV_AUTH_SECRET = 'foresight-development-secret-foresight-not-for-production'
+
+// Where the Vite dev server runs; its /api calls must pass better-auth's CSRF origin check.
+const DEV_WEB_ORIGINS = ['http://localhost:5173']
 
 // apps/web/dist, resolved from both src/index.ts and dist/index.js.
 const WEB_DIST_DIR = fileURLToPath(new URL('../../web/dist', import.meta.url))
@@ -28,7 +36,38 @@ const readPort = (): number => {
   return port
 }
 
+const readAuthSecret = (): string => {
+  const secret = process.env.BETTER_AUTH_SECRET
+  if (secret !== undefined && secret !== '') return secret
+
+  logger.warn('BETTER_AUTH_SECRET is not set; using the development default')
+  return DEV_AUTH_SECRET
+}
+
 const isPinned = (clock: ReturnType<typeof clockFromEnv>): boolean => clock.setToday !== undefined
+
+const MEMBERSHIP_LABEL: Record<Role, string> = {
+  owner: 'owner',
+  hr_admin: 'HR admin',
+  employee: 'employees',
+}
+
+const labelOf = (user: SeedUser): string =>
+  user.memberships.length > 1
+    ? 'both companies'
+    : MEMBERSHIP_LABEL[user.memberships[0]?.role ?? 'employee']
+
+/** One line the demo audience can copy from: the seeded logins, grouped where roles repeat. */
+const describeSeedUsers = (): string => {
+  const groups: { label: string; emails: string[] }[] = []
+  for (const user of SEED_USERS) {
+    const label = labelOf(user)
+    const last = groups.at(-1)
+    if (last && last.label === label) last.emails.push(user.email)
+    else groups.push({ label, emails: [user.email] })
+  }
+  return groups.map((group) => `${group.emails.join(', ')} (${group.label})`).join(', ')
+}
 
 const startServer = async (): Promise<void> => {
   const clock = clockFromEnv(process.env.FORESIGHT_TODAY)
@@ -39,7 +78,15 @@ const startServer = async (): Promise<void> => {
     pgliteDataDir: process.env.PGLITE_DATA_DIR,
   })
   await runMigrations(handle)
-  const seedResult = await seed({ db: handle.db, clock, logger })
+
+  const auth = createAuth({
+    db: handle.db,
+    secret: readAuthSecret(),
+    baseURL: process.env.BETTER_AUTH_URL ?? `http://localhost:${port}`,
+    trustedOrigins: DEV_WEB_ORIGINS,
+  })
+
+  const seedResult = await seed({ db: handle.db, clock, logger, auth })
   const seedCounts = seedResult.counts
   console.log(
     `Seed: ${SEED_COMPANY_NAME} ${seedResult.created ? 'created' : 'already present'} ` +
@@ -47,12 +94,14 @@ const startServer = async (): Promise<void> => {
       `${seedCounts.categories} categories, ${seedCounts.policies} policies, ${seedCounts.rules} rules, ` +
       `${seedCounts.employees} employees, ${seedCounts.overrides} overrides)`,
   )
+  console.log(`Sign in (password ${SEED_PASSWORD}): ${describeSeedUsers()}`)
 
   const app = createApp({
     db: handle.db,
     dbKind: handle.kind,
     clock,
     logger,
+    auth,
     webDistDir: WEB_DIST_DIR,
   })
 

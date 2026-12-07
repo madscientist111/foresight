@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { organization, user } from './auth.js'
 import { timestamps } from './columns.js'
 import { cardinalityEnum } from './enums.js'
 
@@ -17,7 +18,9 @@ export const departments = pgTable(
   'departments',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     name: text('name').notNull(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...timestamps(),
@@ -33,7 +36,9 @@ export const workLocations = pgTable(
   'work_locations',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     name: text('name').notNull(),
     country: char('country', { length: 2 }).notNull(),
     state: text('state'),
@@ -51,7 +56,9 @@ export const groups = pgTable(
   'groups',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     name: text('name').notNull(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     ...timestamps(),
@@ -67,7 +74,9 @@ export const categories = pgTable(
   'categories',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     key: text('key').notNull(),
     name: text('name').notNull(),
     cardinality: cardinalityEnum('cardinality').notNull(),
@@ -80,7 +89,9 @@ export const policies = pgTable(
   'policies',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     categoryId: uuid('category_id')
       .notNull()
       .references(() => categories.id),
@@ -102,7 +113,9 @@ export const categoryDefaults = pgTable(
   'category_defaults',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     categoryId: uuid('category_id')
       .notNull()
       .references(() => categories.id),
@@ -113,7 +126,7 @@ export const categoryDefaults = pgTable(
     validTo: date('valid_to', { mode: 'string' }),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
     supersededAt: timestamp('superseded_at', { withTimezone: true }),
-    createdBy: text('created_by'),
+    createdBy: text('created_by').references(() => user.id),
     ...timestamps(),
   },
   (t) => [
