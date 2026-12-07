@@ -1,10 +1,10 @@
-import { RouterProvider, createBrowserRouter } from 'react-router'
-import { HomePage } from './routes/home'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider } from 'react-router'
+import { queryClient } from './lib/query-client'
+import { router } from './router'
 
-// Every path renders the placeholder until real screens arrive; the API answers unknown /api paths.
-const router = createBrowserRouter([
-  { path: '/', element: <HomePage /> },
-  { path: '*', element: <HomePage /> },
-])
-
-export const App = () => <RouterProvider router={router} />
+export const App = () => (
+  <QueryClientProvider client={queryClient}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>
+)

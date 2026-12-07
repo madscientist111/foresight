@@ -182,15 +182,15 @@ Lists take `query`, named filters, `sortBy`/`sortOrder` (ID breaks ties), `curso
 
 ## 7. User experience
 
-The React app (`apps/web`) is a scaffold today; each screen below is backed by an endpoint that exists.
+The React app (`apps/web`) has six screens for HR and one for employees. HR never sees engine words or ids: a pin is "Set by HR", a gap is "No policy", a tie is "Needs a priority".
 
-| Brief question        | Answer                                                                                                                                                                                                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| First setup           | Create categories and policies, set a default per `one` category, then add rules. Each rule save goes through a preview that says "affects N people" and shows wins, losses and ties against other rules. The attention report then lists gaps and people on defaults to fix. |
-| Onboarding            | `POST /employees/preview` answers "This person will get..." per category, before the employee exists. The save carries the preview's fingerprint.                                                                                                                             |
-| Changing an attribute | The version preview lists each downstream change (category, date, old -> new policy) before saving; a stale preview is refused, not silently applied.                                                                                                                         |
-| "Why?"                | `explain` returns the winner, the deciding step and each losing rule with its failed or passed conditions, in plain names.                                                                                                                                                    |
-| HR today              | `GET /notices?date=` (today's changes) and `GET /reports/attention` (gaps, arbitrary winners, pins that equal what rules give anyway, failed jobs). Employees see only their own policies via `/api/me/policies`.                                                             |
+| Brief question        | Screen                                                                                                                                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First setup           | **Setup**: departments, locations, groups, categories and policies, and a company default per one-per-person category. **Rules**: conditions as chips, with a live preview (matches, who moves, which other rules it beats or ties with). |
+| Onboarding            | **New hire**: as HR fills the form, a "This person will get" list shows each policy and the rule behind it, before the person exists.                                                                                                     |
+| Changing an attribute | **Employee page**: "Change details" and "Offboard" show every downstream policy change (old -> new, with the date) before saving. A preview that went out of date is refused in plain words and refreshed; nothing is saved silently.     |
+| "Why?"                | **"Why?" drawer** on any policy: a ladder of the pick order showing the step that decided, the winner and each losing rule with its conditions. An "as of" date picker answers the same for any past or future date.                      |
+| What needs attention  | **Today**: count tiles (no policy, needs a priority, set by HR, on company default, failed updates), today's changes as old -> new, and running updates. Employees get **My policies** with a reason per policy.                          |
 
 ## 8. Decisions and trade-offs
 
@@ -207,4 +207,4 @@ The React app (`apps/web`) is a scaffold today; each screen below is backed by a
 
 **At 100k employees in one company.** A company-wide rule becomes 200 batch jobs of 500, spread over the workers (`RECOMPUTE_WORKERS`, 4 on Postgres), one short transaction per employee. `rule:` jobs narrow employees in SQL first: include conditions on stored columns become a `WHERE` on `employee_versions`; derived fields are left open (over-selects, never misses). Not built: the same prefilter for rule previews (a preview loads every employed person today), a sampling sweep that checks stored rows against a fresh resolve, and measured numbers at that scale (`apps/api/scripts/spike-recompute.ts` is the harness).
 
-**Not built.** Payroll maths and retro pay; allowance caps; custom fields; draft rule versions; webhooks; employee change requests; a stored notifications table; an upcoming-changes endpoint; versioning of `policy_assignments` (its history is the change feed). The web screens in section 7.
+**Not built.** Payroll maths and retro pay; allowance caps; custom fields; draft rule versions; webhooks; employee change requests; a stored notifications table; an upcoming-changes endpoint; versioning of `policy_assignments` (its history is the change feed).

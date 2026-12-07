@@ -8,5 +8,8 @@ docs/LLD.md
 docs/qa-checklist.md
 docs/schema.dbml
 AGENTS.md
+apps/web/test-results
+apps/web/playwright-report
+apps/web/blob-report
 docs/demo-transcript.md
 docs/postman/*.json

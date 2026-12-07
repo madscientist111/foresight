@@ -14,6 +14,7 @@
     "test": "pnpm -r --if-present test",
     "build": "pnpm --filter @foresight/contracts build && pnpm --filter @foresight/web build && pnpm --filter @foresight/api build",
     "start": "pnpm build && pnpm --filter @foresight/api start",
+    "e2e": "pnpm --filter @foresight/web e2e",
     "demo": "node scripts/demo.ts",
     "build:postman": "node scripts/build-postman.ts"
   },

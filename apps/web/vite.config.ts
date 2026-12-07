@@ -13,8 +13,9 @@ export default defineConfig({
     conditions: ['@foresight/source'],
   },
   server: {
+    // FORESIGHT_API_URL lets the Playwright dev mode point the proxy at its own API port.
     proxy: {
-      '/api': 'http://localhost:8787',
+      '/api': process.env.FORESIGHT_API_URL ?? 'http://localhost:8787',
     },
   },
 })
