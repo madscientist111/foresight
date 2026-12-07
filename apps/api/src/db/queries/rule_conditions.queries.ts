@@ -1,5 +1,10 @@
-import { and, asc, eq } from 'drizzle-orm'
-import { ruleConditions, type NewRuleCondition, type RuleCondition } from '../schema/index.js'
+import { and, asc, eq, getTableColumns, isNull } from 'drizzle-orm'
+import {
+  ruleConditions,
+  ruleVersions,
+  type NewRuleCondition,
+  type RuleCondition,
+} from '../schema/index.js'
 import type { Executor } from '../types.js'
 
 export const insertRuleCondition = async (
@@ -47,3 +52,18 @@ export const ruleConditionQueries = {
   getRuleConditionById,
   listConditionsForRuleVersion,
 }
+
+/** The conditions of every current rule version, ordered by group and position. */
+export const listConditionsForCurrentRuleVersions = async (
+  ex: Executor,
+  companyId: string,
+): Promise<RuleCondition[]> =>
+  ex
+    .select({ ...getTableColumns(ruleConditions) })
+    .from(ruleConditions)
+    .innerJoin(
+      ruleVersions,
+      and(eq(ruleVersions.id, ruleConditions.ruleVersionId), eq(ruleVersions.companyId, companyId)),
+    )
+    .where(and(eq(ruleConditions.companyId, companyId), isNull(ruleVersions.supersededAt)))
+    .orderBy(asc(ruleConditions.groupId), asc(ruleConditions.position), asc(ruleConditions.id))

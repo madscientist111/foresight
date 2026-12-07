@@ -1,6 +1,8 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull } from 'drizzle-orm'
 import {
+  policies,
   ruleVersionPolicies,
+  ruleVersions,
   type NewRuleVersionPolicy,
   type RuleVersionPolicy,
 } from '../schema/index.js'
@@ -40,3 +42,35 @@ export const ruleVersionPolicyQueries = {
   insertRuleVersionPolicy,
   listPoliciesForRuleVersion,
 }
+
+export type RuleVersionPolicyRef = {
+  ruleVersionId: string
+  policyId: string
+  categoryId: string
+}
+
+/** The policy of each current rule version, with the category the policy belongs to. */
+export const listPoliciesForCurrentRuleVersions = async (
+  ex: Executor,
+  companyId: string,
+): Promise<RuleVersionPolicyRef[]> =>
+  ex
+    .select({
+      ruleVersionId: ruleVersionPolicies.ruleVersionId,
+      policyId: ruleVersionPolicies.policyId,
+      categoryId: policies.categoryId,
+    })
+    .from(ruleVersionPolicies)
+    .innerJoin(
+      ruleVersions,
+      and(
+        eq(ruleVersions.id, ruleVersionPolicies.ruleVersionId),
+        eq(ruleVersions.companyId, companyId),
+      ),
+    )
+    .innerJoin(
+      policies,
+      and(eq(policies.id, ruleVersionPolicies.policyId), eq(policies.companyId, companyId)),
+    )
+    .where(and(eq(ruleVersionPolicies.companyId, companyId), isNull(ruleVersions.supersededAt)))
+    .orderBy(asc(ruleVersionPolicies.ruleVersionId), asc(ruleVersionPolicies.policyId))

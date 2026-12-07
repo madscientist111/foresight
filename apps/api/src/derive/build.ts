@@ -256,6 +256,8 @@ const resolvedDates = (
     decisions: resolveAt(ctx, tl, date),
   }))
 
+// Neighbouring dates that hold the same (category, policy, source) merge into one segment; the last
+// one is open-ended. `reason` is the decision of the segment's latest resolved date.
 export const segments = (
   ctx: CompanyContext,
   tl: EmployeeTimeline,
@@ -270,21 +272,34 @@ export const segments = (
     const dropped = [...open].filter(([key]) => !held.has(key))
 
     for (const [key, segment] of dropped) {
+      // The reason was refreshed on every date the segment was held, so it is the decision of the
+      // last date before the segment closed.
       finished.push({ ...segment, validTo: date })
       open.delete(key)
     }
 
     for (const decision of decisions) {
       for (const policy of decision.policies) {
-        const segment: OpenSegment = {
+        const key = segmentKey({
           categoryId: decision.categoryId,
           policyId: policy.policyId,
           source: policy.source,
-          validFrom: date,
-          reason: decision,
-        }
-        const key = segmentKey(segment)
-        if (!open.has(key)) open.set(key, segment)
+        })
+        const existing = open.get(key)
+        // A held key keeps its validFrom but takes the current decision, so the reason of a row that
+        // is still open explains today, not the day the row started.
+        open.set(
+          key,
+          existing === undefined
+            ? {
+                categoryId: decision.categoryId,
+                policyId: policy.policyId,
+                source: policy.source,
+                validFrom: date,
+                reason: decision,
+              }
+            : { ...existing, reason: decision },
+        )
       }
     }
   }

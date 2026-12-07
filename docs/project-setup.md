@@ -218,7 +218,7 @@ Employee defaults: full_time, salaried, US/CA, level 50, ic, office, no location
 | Dana Kim     | US/CA hourly, Engineering, level 40, hired 2025-02-03, reports to Ana                                                                                                                 |
 | Priya Sharma | US/CA salaried, hired 2023-03-01; Sales until 2024-06-01, then Engineering                                                                                                            |
 | Sam Lee      | US/TX salaried, Sales, hired 2024-12-07 (24 months on 2026-12-07); Figma beta; Figma BLOCK from 2026-01-01                                                                            |
-| Omar Haddad  | US/TX contractor, hourly, Finance; PIN to Monthly from 2025-01-01 ("contract says monthly")                                                                                           |
+| Omar Haddad  | US/TX contractor, salaried, Finance; PIN to Monthly from 2025-01-01 ("contract says monthly")                                                                                         |
 | Nina Petrova | pre-start: first version from 2027-01-05                                                                                                                                              |
 | Lukas Weber  | DE, Berlin: no pay rule (default Monthly), no holiday calendar (gap)                                                                                                                  |
 | Maya Patel   | GB, London: UK holidays, default Monthly                                                                                                                                              |

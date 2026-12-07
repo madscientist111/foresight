@@ -74,3 +74,18 @@ export const categoryDefaultQueries = {
   listCurrentDefaultsForCategory,
   supersedeCategoryDefaults,
 }
+
+/** The current default of every category, so a company context needs one query, not one per category. */
+export const listCurrentDefaults = async (
+  ex: Executor,
+  companyId: string,
+): Promise<CategoryDefault[]> =>
+  ex
+    .select()
+    .from(categoryDefaults)
+    .where(and(eq(categoryDefaults.companyId, companyId), isNull(categoryDefaults.supersededAt)))
+    .orderBy(
+      asc(categoryDefaults.categoryId),
+      asc(categoryDefaults.validFrom),
+      asc(categoryDefaults.id),
+    )
