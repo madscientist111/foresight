@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, getTableColumns, or } from 'drizzle-orm'
+import { and, asc, between, eq, gt, inArray, isNull, getTableColumns, or } from 'drizzle-orm'
 import { ruleVersions, rules, type NewRuleVersion, type RuleVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -139,3 +139,31 @@ export const listRuleVersionsWithNamesByIds = async (
 
 /** The Step 7 read queries, grouped so a service can take them as one dependency. */
 export const readRuleVersionQueries = { listRuleVersionsWithNamesByIds }
+
+/**
+ * Current rule versions that start or end inside `span` (both ends inclusive). A version boundary
+ * means the policies that version resolves to may have changed, so the rule needs a new job.
+ */
+export const listRuleVersionBoundariesBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<{ ruleId: string; validFrom: string; validTo: string | null }[]> =>
+  ex
+    .select({
+      ruleId: ruleVersions.ruleId,
+      validFrom: ruleVersions.validFrom,
+      validTo: ruleVersions.validTo,
+    })
+    .from(ruleVersions)
+    .where(
+      and(
+        eq(ruleVersions.companyId, companyId),
+        isNull(ruleVersions.supersededAt),
+        or(
+          between(ruleVersions.validFrom, span.from, span.to),
+          between(ruleVersions.validTo, span.from, span.to),
+        ),
+      ),
+    )
+    .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.validFrom), asc(ruleVersions.id))

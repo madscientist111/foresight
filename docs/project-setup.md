@@ -355,3 +355,32 @@ Reads only; no route here writes anything. Routes in `src/api/routes/` (`policie
 **Change feed.** Rows with `seq > cursor` and `created_at < now - 30 s`, in `seq` order. A visible row is held back while a row of the same feed with a smaller `seq` is still inside the lag (the watermark), so a transaction that committed late is never skipped. `nextCursor` is the last returned `seq`, or the request's cursor (`"0"` when none) when nothing new is visible; consumers poll with it and de-duplicate on `seq`.
 
 **Stale pins.** A pin active on the date whose policy the rules would give anyway: resolve with every pin removed (blocks kept) and list the pin when its policy comes back with `source: 'rule'`.
+
+## Nightly (step 8)
+
+`src/nightly/` runs the date-driven catch-up: it turns "the inputs moved on these days" into recompute jobs. It never writes an assignment; `src/recompute/` still does.
+
+- `boundaries.ts` is pure: the days a run covers, the tenure thresholds the rules ask about, the hire-date window that can reach one, and the earliest boundary per rule or category.
+- `run.ts`: `createNightly({ db, clock, logger, recompute })` gives `companyToday`, `assertNotFuture`, `runNightly` and `runAndWait`.
+- `scheduler.ts`: `createNightlyScheduler({ now, listCompanies, runNightly, logger })` with `tick`, `start` and `stop`.
+
+A run covers every day from the day after the company's last `nightly_runs.run_date` up to the requested date, so a missed night is caught up instead of skipped. Discovery reads current rows only (`superseded_at IS NULL`) and names everyone whose employee version, group membership or override starts or ends in the span, every manager of those versions, and everyone whose tenure anniversary falls in it (the thresholds come from the `tenure_months` conditions of the rules live in the span). A rule with a version boundary and a category with a default boundary each get one job, from their earliest boundary in the span.
+
+The whole run is one transaction: `nightly_runs` gets one row per covered date, together with one `events` row, the `rule:` and `cat:` jobs, and batch jobs of at most 500 employees. It returns the covered dates, the queued job ids and the company's business date after the run.
+
+Pinned clock (`npm start`): the endpoint moves "today" to the requested date, so the rest of the app reads the day the run just caught up with. A date at or before the last run answers 200 with `runDates: []` and writes nothing, and the clock does not move.
+
+Real clock (`FORESIGHT_TODAY=real`): the scheduler ticks every 15 minutes and runs each company whose local day, in its own timezone, is past its last run. A date after the company's local today is refused with 422 `date_in_future`.
+
+`wait` is optional and defaults to `true` on PGlite, so the demo is deterministic: the response arrives after the company's queue (queued and running jobs) is empty. On Postgres it defaults to `false`; pass `"wait": true` when the caller wants the same guarantee. The wait gives up after 60 seconds and answers anyway.
+
+The notices the demo shows for a date are the `assignment_changes` rows written with that `effective_date`; `GET /api/notices` reads them (step 7).
+
+```sh
+curl -X POST localhost:8787/api/admin/nightly \
+  -H 'content-type: application/json' -b <cookie> -d '{"date":"2026-12-07"}'
+```
+
+```json
+{ "runDates": ["2026-12-07"], "jobIds": ["019a0c3e-..."], "today": "2026-12-07" }
+```

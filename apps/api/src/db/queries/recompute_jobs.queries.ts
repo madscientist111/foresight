@@ -1,4 +1,4 @@
-import { and, asc, desc, count, eq, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, count, eq, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { uuidv7 } from '../../lib/uuid.js'
 import { recomputeJobs, type NewRecomputeJob, type RecomputeJob } from '../schema/index.js'
@@ -514,4 +514,18 @@ export const readRecomputeJobQueries = {
   listTopLevelJobsPage,
   getJobWithBatches,
   listFailedJobs,
+}
+
+/** Jobs the company still has to finish: queued or running. The nightly wait polls this. */
+export const countOpenJobsForCompany = async (ex: Executor, companyId: string): Promise<number> => {
+  const rows = await ex
+    .select({ value: count() })
+    .from(recomputeJobs)
+    .where(
+      and(
+        eq(recomputeJobs.companyId, companyId),
+        or(eq(recomputeJobs.status, 'queued'), eq(recomputeJobs.status, 'running')),
+      ),
+    )
+  return rows[0]?.value ?? 0
 }

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, between, eq, inArray, isNull, or } from 'drizzle-orm'
 import { categoryDefaults, type CategoryDefault, type NewCategoryDefault } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -84,6 +84,35 @@ export const listCurrentDefaults = async (
     .select()
     .from(categoryDefaults)
     .where(and(eq(categoryDefaults.companyId, companyId), isNull(categoryDefaults.supersededAt)))
+    .orderBy(
+      asc(categoryDefaults.categoryId),
+      asc(categoryDefaults.validFrom),
+      asc(categoryDefaults.id),
+    )
+
+/** Current category defaults that start or end inside `span` (both ends inclusive). */
+export const listCategoryDefaultBoundariesBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<{ categoryId: string; validFrom: string; validTo: string | null }[]> =>
+  ex
+    .select({
+      categoryId: categoryDefaults.categoryId,
+      validFrom: categoryDefaults.validFrom,
+      validTo: categoryDefaults.validTo,
+    })
+    .from(categoryDefaults)
+    .where(
+      and(
+        eq(categoryDefaults.companyId, companyId),
+        isNull(categoryDefaults.supersededAt),
+        or(
+          between(categoryDefaults.validFrom, span.from, span.to),
+          between(categoryDefaults.validTo, span.from, span.to),
+        ),
+      ),
+    )
     .orderBy(
       asc(categoryDefaults.categoryId),
       asc(categoryDefaults.validFrom),
