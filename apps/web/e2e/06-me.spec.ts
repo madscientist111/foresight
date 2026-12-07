@@ -70,10 +70,7 @@ test('Sam sees every app with its own reason and the one HR removed', async ({ p
   await checkMobile(page, 'me-sam')
 })
 
-// GET /me/policies does not return the name of a policy HR removed (it is not in `policies`), and
-// employees cannot read /policies, so the chip reads "Removed by HR: A policy". Needs the API to
-// name blocked policies in the employee view.
-test.fail('Sam sees the removed app by name: "Removed by HR: Figma"', async ({ page }) => {
+test('Sam sees the removed app by name: "Removed by HR: Figma"', async ({ page }) => {
   await signIn(page, 'sam@acme.test')
   await expect(category(page, 'App access').getByText('Removed by HR: Figma')).toBeVisible({
     timeout: 5000,

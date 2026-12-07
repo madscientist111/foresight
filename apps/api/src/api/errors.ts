@@ -1,7 +1,7 @@
 import type { FieldError, ProblemDetails } from '@foresight/contracts'
 import { PROBLEM_TYPE_BASE } from '@foresight/contracts'
 
-export type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 422 | 500 | 503
+export type AppErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 500 | 503
 
 export type AppErrorInit = {
   status: AppErrorStatus
@@ -47,6 +47,17 @@ export const notFound = (code = 'not_found', detail?: string): AppError =>
 
 export const conflict = (code: string, detail?: string): AppError =>
   new AppError({ status: 409, code, title: 'Conflict', detail })
+
+export const payloadTooLarge = (detail?: string): AppError =>
+  new AppError({ status: 413, code: 'payload_too_large', title: 'Content Too Large', detail })
+
+export const unsupportedMediaType = (detail?: string): AppError =>
+  new AppError({
+    status: 415,
+    code: 'unsupported_media_type',
+    title: 'Unsupported Media Type',
+    detail,
+  })
 
 export const unprocessable = (code: string, detail?: string, errors?: FieldError[]): AppError =>
   new AppError({ status: 422, code, title: 'Unprocessable Content', detail, errors })

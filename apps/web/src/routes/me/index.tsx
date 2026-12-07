@@ -67,7 +67,7 @@ const MyPolicies = ({ date }: { date: string }) => {
   return (
     <div className="flex flex-col gap-3">
       {data.categories.map((view) => (
-        <CategoryCard key={view.categoryId} view={view} />
+        <CategoryCard key={view.categoryId} view={view} policyNames={data.policyNames} />
       ))}
     </div>
   )

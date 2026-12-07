@@ -67,8 +67,9 @@ const OneBody = ({ view }: { view: CategoryView }) => {
   )
 }
 
-const ManyBody = ({ view }: { view: CategoryView }) => {
-  const names = policyNames(view)
+const ManyBody = ({ view, allNames }: { view: CategoryView; allNames: Record<string, string> }) => {
+  // The answer's own name map also covers policies HR removed, which are not in `view.policies`.
+  const names = { ...allNames, ...policyNames(view) }
   return (
     <ul className="flex flex-col">
       {view.policies.length === 0 ? (
@@ -102,14 +103,24 @@ const ManyBody = ({ view }: { view: CategoryView }) => {
 }
 
 /** One category in the mock's row style: its name on the left, what applies and why on the right. */
-export const CategoryCard = ({ view }: { view: CategoryView }) => (
+export const CategoryCard = ({
+  view,
+  policyNames: allNames,
+}: {
+  view: CategoryView
+  policyNames: Record<string, string>
+}) => (
   <section
     aria-label={view.name}
     className="flex flex-col gap-3.5 rounded-xl border bg-card p-4 md:flex-row md:gap-6 md:p-5"
   >
     <h2 className="text-base font-semibold md:w-56 md:shrink-0">{view.name}</h2>
     <div className="min-w-0 flex-1">
-      {view.cardinality === 'many' ? <ManyBody view={view} /> : <OneBody view={view} />}
+      {view.cardinality === 'many' ? (
+        <ManyBody view={view} allNames={allNames} />
+      ) : (
+        <OneBody view={view} />
+      )}
     </div>
   </section>
 )

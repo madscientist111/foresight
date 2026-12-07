@@ -313,20 +313,22 @@ Previews return a `fingerprint`; the matching write sends it back and gets 409 `
 
 ### Error codes
 
-| Status | Code                | When                                                                               |
-| ------ | ------------------- | ---------------------------------------------------------------------------------- |
-| 409    | `duplicate`         | a live name, category key or employee email already exists (unique index)          |
-| 409    | `overlap`           | a dated row overlaps a current one (exclusion constraint)                          |
-| 409    | `override_conflict` | an override exclusion constraint (part B)                                          |
-| 409    | `version_conflict`  | `rule_versions (rule_id, version)` unique (part B)                                 |
-| 409    | `stale_preview`     | the fingerprint no longer matches                                                  |
-| 409    | `policy_in_use`     | archiving a policy a live rule version, pin or default still uses                  |
-| 422    | `validation_error`  | schema failure, or a version write with no covering version and missing attributes |
-| 422    | `unknown_reference` | an id in the body is not in the caller's company (or a foreign key fails)          |
-| 422    | `invalid_range`     | `validTo` not after `validFrom`                                                    |
-| 422    | `manager_cycle`     | an employee would manage themself, directly or up the chain on `validFrom`         |
-| 422    | `not_employed`      | offboarding on a `lastDay` no version covers                                       |
-| 422    | `group_archived`    | adding a member to an archived group                                               |
+| Status | Code                     | When                                                                                                                                                                                                  |
+| ------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 409    | `duplicate`              | a live name, category key or employee email already exists (unique index)                                                                                                                             |
+| 409    | `overlap`                | a dated row overlaps a current one (exclusion constraint)                                                                                                                                             |
+| 409    | `override_conflict`      | an override exclusion constraint (part B)                                                                                                                                                             |
+| 409    | `version_conflict`       | `rule_versions (rule_id, version)` unique (part B)                                                                                                                                                    |
+| 409    | `stale_preview`          | the fingerprint no longer matches                                                                                                                                                                     |
+| 409    | `policy_in_use`          | archiving a policy a live rule version, pin or default still uses                                                                                                                                     |
+| 413    | `payload_too_large`      | a request body over 1 MB (`bodyLimit` on `/api/*`)                                                                                                                                                    |
+| 415    | `unsupported_media_type` | a body on a JSON route sent with another `Content-Type` (e.g. `text/plain`)                                                                                                                           |
+| 422    | `validation_error`       | schema failure (including a year before 0100, a NUL byte in text, a policy `config` deeper than 10 levels or over 16K characters), or a version write with no covering version and missing attributes |
+| 422    | `unknown_reference`      | an id in the body is not in the caller's company (or a foreign key fails)                                                                                                                             |
+| 422    | `invalid_range`          | `validTo` not after `validFrom`                                                                                                                                                                       |
+| 422    | `manager_cycle`          | an employee would manage themself, directly or up the chain on `validFrom`                                                                                                                            |
+| 422    | `not_employed`           | offboarding on a `lastDay` no version covers                                                                                                                                                          |
+| 422    | `group_archived`         | adding a member to an archived group                                                                                                                                                                  |
 
 ### List conventions
 
@@ -367,7 +369,7 @@ Reads only; no route here writes anything. Routes in `src/api/routes/` (`policie
 
 | Route                                                   | Answer                                                                                                                                                                                                                           |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/employees/{id}/policies?date=`                | `PoliciesOnDate = { date, employeeId, employed, computed, categories: CategoryView[] }`; date defaults to today                                                                                                                  |
+| `GET /api/employees/{id}/policies?date=`                | `PoliciesOnDate = { date, employeeId, employed, computed, categories: CategoryView[], policyNames }`; `policyNames` names every policy id in the answer (held, candidates, blocked), archived too; date defaults to today        |
 | `GET /api/me/policies?date=`                            | the same for the caller's own employee row; 404 `no_employee_record` without one                                                                                                                                                 |
 | `POST /api/resolve`                                     | `{ date, employeeIds?, categoryIds?, cursor?, limit? }` -> `{ items: PoliciesOnDate[], nextCursor }`, employees by id, limit 1..500 (default 100); unknown ids -> 422 `unknown_reference`                                        |
 | `GET /api/employees/{id}/policies/{categoryId}/explain` | `{ date, computed, category, rules, policyNames }`; 422 `not_employed` on a date without a version                                                                                                                               |

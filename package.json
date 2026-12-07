@@ -7,16 +7,19 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --if-present typecheck && tsc -p scripts/tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "pnpm -r --if-present test",
     "build": "pnpm --filter @foresight/contracts build && pnpm --filter @foresight/web build && pnpm --filter @foresight/api build",
     "start": "pnpm build && pnpm --filter @foresight/api start",
-    "e2e": "pnpm --filter @foresight/web e2e"
+    "e2e": "pnpm --filter @foresight/web e2e",
+    "demo": "node scripts/demo.ts",
+    "build:postman": "node scripts/build-postman.ts"
   },
   "devDependencies": {
+    "@types/node": "26.6.11",
     "oxlint": "1.94.0",
     "prettier": "3.10.2",
     "typescript": "7.0.2"

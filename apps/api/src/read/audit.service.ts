@@ -64,7 +64,7 @@ export const createAuditService = (deps: AuditDeps) => {
       entityId: query.entityId,
       actorId: query.actorId,
       sortOrder: query.sortOrder,
-      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor),
+      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor, 'timestamp'),
       limit: query.limit,
     })
     const page = toPage(rows, query.limit, (row) => [row.createdAt.toISOString(), row.id])

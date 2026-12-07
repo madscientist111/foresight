@@ -9,9 +9,11 @@ import {
   internalError,
   isAppError,
   notFound,
+  payloadTooLarge,
   toProblemDetails,
   unauthorized,
   unprocessable,
+  unsupportedMediaType,
   zodIssuesToFieldErrors,
 } from '../errors.js'
 import { REQUEST_ID_HEADER } from './request-id.js'
@@ -32,6 +34,11 @@ const fromHttpException = (err: HTTPException): AppError => {
       return forbidden()
     case 404:
       return notFound()
+    // The body limit in app.ts and the JSON-only media type gate of each route.
+    case 413:
+      return payloadTooLarge('Request body is larger than the limit')
+    case 415:
+      return unsupportedMediaType('Send the request body as application/json')
     default:
       return internalError()
   }

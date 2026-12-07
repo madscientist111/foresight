@@ -95,6 +95,7 @@ describe('buildPoliciesOnDate', () => {
         employed: false,
         computed: date <= TODAY ? 'stored' : 'resolved',
         categories: [],
+        policyNames: {},
       })
     }
   })
