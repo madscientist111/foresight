@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "test": "pnpm -r --if-present test",
     "build": "pnpm --filter @foresight/contracts build && pnpm --filter @foresight/web build && pnpm --filter @foresight/api build",
-    "start": "pnpm build && pnpm --filter @foresight/api start"
+    "start": "pnpm build && pnpm --filter @foresight/api start",
+    "e2e": "pnpm --filter @foresight/web e2e"
   },
   "devDependencies": {
     "oxlint": "1.94.0",

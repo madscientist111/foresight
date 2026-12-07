@@ -384,3 +384,25 @@ curl -X POST localhost:8787/api/admin/nightly \
 ```json
 { "runDates": ["2026-12-07"], "jobIds": ["019a0c3e-..."], "today": "2026-12-07" }
 ```
+
+## Web app (step 9)
+
+Design system, colour meanings, shared components, vocabulary and error copy: `design.md` (repo root).
+
+| Package                     | Version                           |
+| --------------------------- | --------------------------------- |
+| @tanstack/react-query       | 5.108.5                           |
+| @tanstack/react-form        | 1.33.6                            |
+| zustand                     | 5.1.0                             |
+| better-auth (client)        | 1.7.29 (same as the API)          |
+| @playwright/test            | 1.65.2 (chromium)                 |
+| cmdk / sonner / next-themes | 1.1.1 / 2.0.8 / 0.4.6 (by shadcn) |
+
+shadcn components were added with `pnpm dlx shadcn@4.24.1 add <names>` from `apps/web`; `src/hooks/use-mobile.ts`
+was rewritten with `useSyncExternalStore` to satisfy oxlint's `set-state-in-effect` rule.
+
+Playwright smoke (not part of the gate): `pnpm e2e` builds everything and starts the API like `npm start` on
+port 8795 (`E2E_PORT`) with a fresh in-memory database, then runs `apps/web/e2e/*.spec.ts` one at a time in
+file-name order. `E2E_MODE=dev` instead starts the built API on `E2E_PORT + 1` and the Vite dev server on
+`E2E_PORT` (proxying `/api` through `FORESIGHT_API_URL`). Screenshots land in `apps/web/e2e/screenshots/`
+(`<name>-1440.png`, `<name>-390.png`). First run on a new machine: `pnpm --filter @foresight/web exec playwright install chromium`.
