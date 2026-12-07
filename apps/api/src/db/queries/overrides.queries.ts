@@ -104,3 +104,19 @@ export const listCurrentOverridesForEmployees = async (
     )
     .orderBy(asc(overrides.employeeId), asc(overrides.validFrom), asc(overrides.id))
 }
+
+/** One override that is still in force: a superseded row is history and cannot be changed. */
+export const getCurrentOverrideById = async (
+  ex: Executor,
+  companyId: string,
+  id: string,
+): Promise<Override | undefined> => {
+  const rows = await ex
+    .select()
+    .from(overrides)
+    .where(
+      and(eq(overrides.companyId, companyId), eq(overrides.id, id), isNull(overrides.supersededAt)),
+    )
+    .limit(1)
+  return rows[0]
+}

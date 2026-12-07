@@ -19,6 +19,9 @@ import { createHealthRoutes } from './api/routes/health.routes.js'
 import { createMeRoutes } from './api/routes/me.routes.js'
 import { createMembershipRoutes } from './api/routes/memberships.routes.js'
 import { createReferenceRoutes } from './api/routes/reference.routes.js'
+import { createRuleRoutes } from './api/routes/rules.routes.js'
+import { createOverrideRoutes } from './api/routes/overrides.routes.js'
+import { createCategoryDefaultRoutes } from './api/routes/category-defaults.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
 import type { DefineRouteDeps } from './define/wiring.js'
@@ -96,6 +99,9 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   app.route('/', createEmployeeRoutes(defineDeps))
   app.route('/', createEmployeeChangeRoutes(defineDeps))
   app.route('/', createMembershipRoutes(defineDeps))
+  app.route('/', createRuleRoutes(defineDeps))
+  app.route('/', createOverrideRoutes(defineDeps))
+  app.route('/', createCategoryDefaultRoutes(defineDeps))
   if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps, resolveSession))
 
   app.doc31('/api/openapi.json', OPENAPI_CONFIG)
