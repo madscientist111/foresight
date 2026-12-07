@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, isNull } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, inArray, isNull } from 'drizzle-orm'
 import {
   ruleConditions,
   ruleVersions,
@@ -67,3 +67,26 @@ export const listConditionsForCurrentRuleVersions = async (
     )
     .where(and(eq(ruleConditions.companyId, companyId), isNull(ruleVersions.supersededAt)))
     .orderBy(asc(ruleConditions.groupId), asc(ruleConditions.position), asc(ruleConditions.id))
+
+/** The conditions of several rule versions at once; [] for an empty id list. */
+export const listConditionsForRuleVersions = async (
+  ex: Executor,
+  companyId: string,
+  ruleVersionIds: string[],
+): Promise<RuleCondition[]> => {
+  if (ruleVersionIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(ruleConditions)
+    .where(
+      and(
+        eq(ruleConditions.companyId, companyId),
+        inArray(ruleConditions.ruleVersionId, ruleVersionIds),
+      ),
+    )
+    .orderBy(asc(ruleConditions.groupId), asc(ruleConditions.position), asc(ruleConditions.id))
+}
+
+/** The Step 6 Recompute condition lookups, grouped so a service can take them as one dependency. */
+export const recomputeRuleConditionQueries = { listConditionsForRuleVersions }

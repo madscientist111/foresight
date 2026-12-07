@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, getTableColumns } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, getTableColumns, or } from 'drizzle-orm'
 import { ruleVersions, rules, type NewRuleVersion, type RuleVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -88,3 +88,28 @@ export const listCurrentRuleVersionsWithNames = async (
     .innerJoin(rules, and(eq(rules.id, ruleVersions.ruleId), eq(rules.companyId, companyId)))
     .where(and(eq(ruleVersions.companyId, companyId), isNull(ruleVersions.supersededAt)))
     .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.validFrom), asc(ruleVersions.id))
+
+/**
+ * Every version of the rule that reaches `from`, current and superseded: Recompute needs the old
+ * version too, because employees may still hold assignments the old one produced.
+ */
+export const listVersionsOfRuleFrom = async (
+  ex: Executor,
+  companyId: string,
+  ruleId: string,
+  from: string,
+): Promise<RuleVersion[]> =>
+  ex
+    .select()
+    .from(ruleVersions)
+    .where(
+      and(
+        eq(ruleVersions.companyId, companyId),
+        eq(ruleVersions.ruleId, ruleId),
+        or(isNull(ruleVersions.validTo), gt(ruleVersions.validTo, from)),
+      ),
+    )
+    .orderBy(asc(ruleVersions.validFrom), asc(ruleVersions.id))
+
+/** The Step 6 Recompute rule-version lookups, grouped so a service can take them as one. */
+export const recomputeRuleVersionQueries = { listVersionsOfRuleFrom }
