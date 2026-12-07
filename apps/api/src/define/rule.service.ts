@@ -814,7 +814,7 @@ export const createRuleService = (deps: RuleServiceDeps) => {
       status: query.status,
       today,
       sortOrder: query.sortOrder,
-      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor),
+      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor, 'string'),
       limit: query.limit + 1,
     })
     const page = toPage(rows, query.limit, (row) => [row.name, row.id])

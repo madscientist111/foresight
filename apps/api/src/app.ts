@@ -1,5 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import { swaggerUI } from '@hono/swagger-ui'
+import { bodyLimit } from 'hono/body-limit'
 import type { Auth } from './auth/auth.js'
 import { createResolveSession } from './auth/session.js'
 import type { Db, DbKind } from './db/client.js'
@@ -52,6 +53,9 @@ export type AppDeps = {
   nightly?: Nightly
 }
 
+// No request the API takes comes near this; it stops a huge body before JSON parsing.
+const MAX_BODY_BYTES = 1024 * 1024
+
 const OPENAPI_CONFIG = {
   openapi: '3.1.0',
   info: { title: 'Foresight API', version: '0.1.0' },
@@ -80,6 +84,8 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
 
   app.use('*', requestIdMiddleware({ logger: deps.logger }))
   app.use('*', accessLogMiddleware())
+  // Bigger bodies are refused before anything reads them; the boundary maps the 413.
+  app.use('/api/*', bodyLimit({ maxSize: MAX_BODY_BYTES }))
 
   app.onError(onError)
   app.notFound(onNotFound)

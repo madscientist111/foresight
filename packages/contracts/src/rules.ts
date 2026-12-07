@@ -6,6 +6,7 @@ import {
   IsoDateSchema,
   JobIdSchema,
   NameSchema,
+  textSchema,
 } from './common.js'
 import { ConditionValueSchema } from './decisions.js'
 import { listQuerySchema, pageSchema } from './list.js'
@@ -212,7 +213,7 @@ export const CreateOverrideBodySchema = z
     kind: OverrideKindSchema,
     validFrom: IsoDateSchema,
     validTo: IsoDateSchema.nullable().optional(),
-    reason: z.string().trim().min(1).max(1000),
+    reason: textSchema(1000),
   })
   .superRefine(endsAfterItStarts)
 

@@ -97,7 +97,10 @@ const discoverEmployeeIds = async (
   // The query is a coarse hire-date index range; the exact anniversary is checked here.
   const tenure: string[] = []
   for (const months of thresholds) {
-    const hires = await listCurrentHireDatesBetween(tx, companyId, hireDateWindow(span, months))
+    const window = hireDateWindow(span, months)
+    if (window === null) continue
+
+    const hires = await listCurrentHireDatesBetween(tx, companyId, window)
     tenure.push(...hiresReachingTenure(hires, months, span))
   }
 
@@ -161,10 +164,6 @@ export const createNightly = (deps: NightlyDeps) => {
       const runDates = runDatesAfter(last, targetDate)
       // A target the company already ran for writes nothing at all: no clock move, no rows, no jobs.
       if (runDates.length === 0) return { runDates: [], jobIds: [] }
-
-      // Step 2: the demo clock follows the date the run is for, so the rest of the app reads the
-      // same "today" the run just caught up with. Real time only ever moves forward in the UI.
-      if (clock.setToday !== undefined && targetDate > clock.today()) clock.setToday(targetDate)
 
       const span: DateSpan = { from: addDays(last, 1), to: targetDate }
       const employeeIds = await discoverEmployeeIds(tx, companyId, span)
@@ -263,6 +262,11 @@ export const createNightly = (deps: NightlyDeps) => {
 
     const outcome = await runInTransaction(companyId, targetDate)
     if (outcome.runDates.length > 0) {
+      // Step 2: the demo clock follows the date the run is for, so the rest of the app reads the
+      // same "today" the run just caught up with. Real time only ever moves forward in the UI.
+      // Only a committed run moves it: a run that rolled back has caught up with nothing.
+      if (clock.setToday !== undefined && targetDate > clock.today()) clock.setToday(targetDate)
+
       logger.info('nightly run', {
         companyId,
         runDates: outcome.runDates,

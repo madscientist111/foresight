@@ -154,7 +154,7 @@ const toPolicy = (row: PolicyRow): PolicyResponse => ({
 })
 
 const cursorOf = (raw: string | undefined): Cursor =>
-  raw === undefined ? undefined : decodeCursor(raw)
+  raw === undefined ? undefined : decodeCursor(raw, 'string')
 
 // The reference lists a rule editor's id pickers have to load.
 const LOOKUP_BY_FIELD: Readonly<Record<string, RuleFieldResponse['lookup']>> = {

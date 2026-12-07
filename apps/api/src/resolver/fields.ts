@@ -45,6 +45,12 @@ type FieldSpec = (typeof FIELD_CATALOGUE)[RuleField]
 
 const COUNTRY_CODE = /^[A-Z]{2}$/
 
+/**
+ * The longest tenure a rule may ask about: 100 years. A larger threshold names no one, and one that
+ * reaches back before the calendar would break the date maths that finds its anniversaries.
+ */
+export const MAX_TENURE_MONTHS = 1200
+
 // A malformed payload can name a field the catalogue does not know, so the lookup stays total.
 const specFor = (field: RuleField): FieldSpec | undefined =>
   Object.hasOwn(FIELD_CATALOGUE, field) ? FIELD_CATALOGUE[field] : undefined
@@ -89,6 +95,9 @@ const valueProblem = (field: RuleField, spec: FieldSpec, value: ConditionValue):
       }
       if (field === 'tenure_months' && (!Number.isInteger(value) || value < 0)) {
         return `${field}: value must be a whole number of months, 0 or more`
+      }
+      if (field === 'tenure_months' && value > MAX_TENURE_MONTHS) {
+        return `${field}: value must be at most ${MAX_TENURE_MONTHS} months (100 years)`
       }
       return null
     case 'boolean':

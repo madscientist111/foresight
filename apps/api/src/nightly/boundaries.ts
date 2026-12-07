@@ -45,15 +45,35 @@ export const tenureThresholdsOf = (valueLists: readonly unknown[][]): number[] =
     ),
   ].toSorted((a, b) => a - b)
 
+// `Date.UTC` reads years 0-99 as 1900-1999, so the date maths is only safe from year 100 on. A
+// window that would reach before this month is clamped to it; a hire date that early is not real.
+const EARLIEST_HIRE_DATE: IsoDate = '0100-02-01'
+
+/** Months since year 0 of the month `date` falls in. */
+const monthIndexOf = (date: IsoDate): number =>
+  Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
+
+const EARLIEST_MONTH_INDEX = monthIndexOf(EARLIEST_HIRE_DATE)
+
 /**
  * The hire dates that could reach `months` of tenure inside `span`. Three days of slack on both
  * ends covers the month-end clamping of `addMonths` (a hire on the 31st reaches a month on the last
  * day of a shorter month), so the caller can filter exactly without missing anyone.
+ *
+ * `null` when the threshold reaches back before any real hire date: it names no one, and shifting a
+ * date that far (a stored `tenure_months` of 30000, or 1e308) must not throw and stop the run.
  */
-export const hireDateWindow = (span: DateSpan, months: number): DateSpan => ({
-  from: addDays(addMonths(span.from, -months), -3),
-  to: addDays(addMonths(span.to, -months), 3),
-})
+export const hireDateWindow = (span: DateSpan, months: number): DateSpan | null => {
+  if (monthIndexOf(span.to) - months <= EARLIEST_MONTH_INDEX) return null
+
+  return {
+    from:
+      monthIndexOf(span.from) - months <= EARLIEST_MONTH_INDEX
+        ? EARLIEST_HIRE_DATE
+        : addDays(addMonths(span.from, -months), -3),
+    to: addDays(addMonths(span.to, -months), 3),
+  }
+}
 
 /** Employees whose `months`-month anniversary falls inside `span`, distinct and sorted. */
 export const hiresReachingTenure = (

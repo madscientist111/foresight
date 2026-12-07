@@ -1,10 +1,15 @@
 import { z } from 'zod'
-import { IsoDateSchema } from './common.js'
+import { IsoDateSchema, NUL_BYTE_MESSAGE, hasNoNulByte } from './common.js'
 
 // Mirrors apps/api/src/resolver/types.ts field for field, so a value returned by the Resolver
 // parses unchanged. The web app renders these; it never recomputes them.
 
-export const ConditionValueSchema = z.union([z.string(), z.number(), z.boolean()])
+// A string value is stored in a rule's jsonb, which refuses a NUL byte.
+export const ConditionValueSchema = z.union([
+  z.string().refine(hasNoNulByte, { message: NUL_BYTE_MESSAGE }),
+  z.number(),
+  z.boolean(),
+])
 
 export const ConditionCheckSchema = z.strictObject({
   groupIndex: z.number().int(),
