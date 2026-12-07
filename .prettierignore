@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+apps/api/drizzle/meta
+foresight-eng-takehome.md
+docs/LLD.md
+docs/qa-checklist.md
+docs/schema.dbml
+AGENTS.md
