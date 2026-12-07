@@ -1,92 +1,129 @@
-import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
+import { OpenAPIHono, createRoute } from '@hono/zod-openapi'
 import type { RouteConfig } from '@hono/zod-openapi'
-import type { MiddlewareHandler } from 'hono'
-import type { EmployeeSummary } from '@foresight/contracts'
+import type { EmployeeDetail, EmployeePage, EmployeeVersionList } from '@foresight/contracts'
 import {
+  EmployeeDetailQuerySchema,
+  EmployeeDetailSchema,
+  EmployeeListQuerySchema,
+  EmployeePageSchema,
   EmployeeParamsSchema,
-  EmployeeSummarySchema,
-  ProblemDetailsSchema,
+  EmployeeVersionListSchema,
+  EmployeeVersionsQuerySchema,
 } from '@foresight/contracts'
-import type { Employee } from '../../db/schema/index.js'
-import type { EmployeeService } from '../../services/employee.service.js'
+import { employeeQueries } from '../../db/queries/employees.queries.js'
+import { employeeVersionQueries } from '../../db/queries/employee_versions.queries.js'
+import { createEmployeeReadService } from '../../define/employee-read.service.js'
+import type { DefineRouteDeps } from '../../define/wiring.js'
 import { hrOnly } from '../access.js'
-import type { AppContext, AppEnv, ResolveSession } from '../context.js'
-import { forbidden, notFound } from '../errors.js'
-import { createRequireSession, load, validateRequest, type AuthedEnv } from '../pipeline.js'
+import type { AppEnv } from '../context.js'
+import { companyIdOf, createPipeline, jsonResponse, problemResponses } from '../route-kit.js'
 
-export type EmployeeRoutesDeps = {
-  resolveSession: ResolveSession
-  employeeService: EmployeeService
-}
-
-// What `load('employee', …)` leaves on the context; the controller reads only its summary.
-type EmployeeEnv = { Variables: { employee: Employee } }
-
-type EmployeeMiddleware = [
-  MiddlewareHandler<AppEnv>,
-  MiddlewareHandler<AuthedEnv>,
-  MiddlewareHandler<AppEnv>,
-  MiddlewareHandler<EmployeeEnv>,
-]
-
-const problem = (description: string) => ({
-  description,
-  content: { 'application/problem+json': { schema: ProblemDetailsSchema } },
-})
-
-/** One employee of the caller's own company; HR roles only, since it is the HR view of a person. */
-export const createEmployeeRoutes = (deps: EmployeeRoutesDeps): OpenAPIHono<AppEnv> => {
+/** Employee reads for HR: the list, one employee as of a date and instant, and their versions. */
+export const createEmployeeRoutes = (deps: DefineRouteDeps): OpenAPIHono<AppEnv> => {
   const app = new OpenAPIHono<AppEnv>()
+  const pipeline = createPipeline(deps.resolveSession)
+  const employeeReadService = createEmployeeReadService({
+    db: deps.db,
+    clock: deps.clock,
+    employeeQueries,
+    employeeVersionQueries,
+  })
 
-  const employeeRequest = {
-    params: EmployeeParamsSchema,
-    query: z.strictObject({}),
-  } satisfies RouteConfig['request']
+  const listRequest = { query: EmployeeListQuerySchema } satisfies RouteConfig['request']
 
-  // requireSession runs first and always sets a company for a request that gets this far, and
-  // validateRequest has already checked the id; the loader reads the wide context, so it narrows
-  // both again instead of casting.
-  const employeeLoader = (c: AppContext): Promise<Employee | undefined> => {
-    const companyId = c.var.companyId
-    const id = c.req.param('id')
-    if (companyId === null) throw forbidden('no_active_company')
-    if (id === undefined) throw notFound('not_found')
-    return deps.employeeService.getEmployee(companyId, id)
-  }
-
-  const employeeMiddleware: EmployeeMiddleware = [
-    validateRequest(employeeRequest),
-    createRequireSession(deps.resolveSession),
-    hrOnly,
-    load('employee', employeeLoader),
-  ]
-
-  const employeeRoute = createRoute({
+  const listRoute = createRoute({
     method: 'get',
-    path: '/api/employees/{id}',
+    path: '/api/employees',
     tags: ['employees'],
-    summary: 'One employee of the active company',
-    request: employeeRequest,
-    middleware: employeeMiddleware,
+    summary: 'Employees of the active company on a date, with the version in force',
+    request: listRequest,
+    middleware: pipeline({ request: listRequest, role: hrOnly }),
     responses: {
-      200: {
-        description: 'The employee, if it belongs to the active company',
-        content: { 'application/json': { schema: EmployeeSummarySchema } },
-      },
-      401: problem('Not signed in'),
-      403: problem('Not allowed for this role / no active company'),
-      404: problem('No employee with this id in your company'),
-      422: problem('Request validation failed'),
+      200: jsonResponse(
+        'One page of employees, each with its version on that date',
+        EmployeePageSchema,
+      ),
+      ...problemResponses(401, 403, 422),
     },
   })
 
-  app.openapi(employeeRoute, (c) => {
+  app.openapi(listRoute, async (c) => {
+    const query = c.req.valid('query')
+    const body: EmployeePage = await employeeReadService.listEmployees(companyIdOf(c), query)
+    return c.json(body, 200)
+  })
+
+  const detailRequest = {
+    params: EmployeeParamsSchema,
+    query: EmployeeDetailQuerySchema,
+  } satisfies RouteConfig['request']
+
+  const detailRoute = createRoute({
+    method: 'get',
+    path: '/api/employees/{id}',
+    tags: ['employees'],
+    summary: 'One employee of the active company, as of a date and, optionally, an instant',
+    request: detailRequest,
+    middleware: pipeline({
+      request: detailRequest,
+      role: hrOnly,
+      load: {
+        key: 'employee',
+        by: ({ companyId, id }) => employeeReadService.getEmployee(companyId, id),
+      },
+    }),
+    responses: {
+      200: jsonResponse('The employee, its status and the version in force', EmployeeDetailSchema),
+      ...problemResponses(401, 403, 404, 422),
+    },
+  })
+
+  app.openapi(detailRoute, async (c) => {
+    const query = c.req.valid('query')
+    const body: EmployeeDetail = await employeeReadService.getEmployeeDetail(
+      companyIdOf(c),
+      c.var.employee,
+      query,
+    )
+    return c.json(body, 200)
+  })
+
+  const versionsRequest = {
+    params: EmployeeParamsSchema,
+    query: EmployeeVersionsQuerySchema,
+  } satisfies RouteConfig['request']
+
+  const versionsRoute = createRoute({
+    method: 'get',
+    path: '/api/employees/{id}/versions',
+    tags: ['employees'],
+    summary: 'Every version of one employee, oldest first',
+    request: versionsRequest,
+    middleware: pipeline({
+      request: versionsRequest,
+      role: hrOnly,
+      load: {
+        key: 'employee',
+        by: ({ companyId, id }) => employeeReadService.getEmployee(companyId, id),
+      },
+    }),
+    responses: {
+      200: jsonResponse(
+        'The current versions, or every version including replaced ones',
+        EmployeeVersionListSchema,
+      ),
+      ...problemResponses(401, 403, 404, 422),
+    },
+  })
+
+  app.openapi(versionsRoute, async (c) => {
     const employee = c.var.employee
-    const body: EmployeeSummary = {
-      id: employee.id,
-      fullName: employee.fullName,
-      email: employee.email,
-    }
+    const query = c.req.valid('query')
+    const body: EmployeeVersionList = await employeeReadService.listVersions(
+      companyIdOf(c),
+      employee.id,
+      query,
+    )
     return c.json(body, 200)
   })
 

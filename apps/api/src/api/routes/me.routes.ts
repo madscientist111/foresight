@@ -1,39 +1,20 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { RouteConfig } from '@hono/zod-openapi'
-import type { MiddlewareHandler } from 'hono'
 import type { MeResponse } from '@foresight/contracts'
-import { MeResponseSchema, ProblemDetailsSchema } from '@foresight/contracts'
+import { MeResponseSchema } from '@foresight/contracts'
 import type { MeService } from '../../services/me.service.js'
 import { anyMember } from '../access.js'
 import type { AppEnv, ResolveSession } from '../context.js'
-import { createRequireSession, validateRequest, type AuthedEnv } from '../pipeline.js'
+import { createPipeline, jsonResponse, problemResponses } from '../route-kit.js'
 
 export type MeRoutesDeps = { resolveSession: ResolveSession; meService: MeService }
-
-const problem = (description: string) => ({
-  description,
-  content: { 'application/problem+json': { schema: ProblemDetailsSchema } },
-})
-
-// The pipeline order, spelled out for the same reason as in test.routes.ts: an annotated tuple
-// (not `as const`) lets zod-openapi merge the envs, so the handler reads a narrowed c.var.
-type MeMiddleware = [
-  MiddlewareHandler<AppEnv>,
-  MiddlewareHandler<AuthedEnv>,
-  MiddlewareHandler<AppEnv>,
-]
 
 /** Every role may read its own identity; this is the one route an employee can call. */
 export const createMeRoutes = (deps: MeRoutesDeps): OpenAPIHono<AppEnv> => {
   const app = new OpenAPIHono<AppEnv>()
+  const pipeline = createPipeline(deps.resolveSession)
 
   const meRequest = { query: z.strictObject({}) } satisfies RouteConfig['request']
-
-  const meMiddleware: MeMiddleware = [
-    validateRequest(meRequest),
-    createRequireSession(deps.resolveSession),
-    anyMember,
-  ]
 
   const meRoute = createRoute({
     method: 'get',
@@ -41,15 +22,13 @@ export const createMeRoutes = (deps: MeRoutesDeps): OpenAPIHono<AppEnv> => {
     tags: ['me'],
     summary: 'The signed-in user, the active company, the role there and the linked employee',
     request: meRequest,
-    middleware: meMiddleware,
+    middleware: pipeline({ request: meRequest, role: anyMember }),
     responses: {
-      200: {
-        description: 'The caller, the company the session is in and the employee record it owns',
-        content: { 'application/json': { schema: MeResponseSchema } },
-      },
-      401: problem('Not signed in'),
-      403: problem('Not allowed for this role / no active company'),
-      422: problem('Request validation failed'),
+      200: jsonResponse(
+        'The caller, the company the session is in and the employee record it owns',
+        MeResponseSchema,
+      ),
+      ...problemResponses(401, 403, 422),
     },
   })
 

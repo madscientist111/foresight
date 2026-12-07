@@ -1,5 +1,11 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
-import { groupMemberships, type GroupMembership, type NewGroupMembership } from '../schema/index.js'
+import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm'
+import {
+  employees,
+  groupMemberships,
+  type GroupMembership,
+  type NewGroupMembership,
+} from '../schema/index.js'
+import type { IsoDate } from '../../lib/dates.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
 
@@ -68,10 +74,66 @@ export const supersedeGroupMemberships = async (
   return rows.length
 }
 
+/** The row with this id while it is still the current one; a superseded row is not found. */
+export const getCurrentGroupMembershipById = async (
+  ex: Executor,
+  companyId: string,
+  id: string,
+): Promise<GroupMembership | undefined> => {
+  const rows = await ex
+    .select()
+    .from(groupMemberships)
+    .where(
+      and(
+        eq(groupMemberships.companyId, companyId),
+        eq(groupMemberships.id, id),
+        isNull(groupMemberships.supersededAt),
+      ),
+    )
+    .limit(1)
+  return rows[0]
+}
+
+/** One member of a group on a date, with the employee summary the list shows. */
+export type GroupMemberOn = {
+  membership: GroupMembership
+  employee: { id: string; fullName: string; email: string }
+}
+
+/** Current memberships of one group covering `asOf`, by employee name then membership id. */
+export const listMembersOfGroupOn = async (
+  ex: Executor,
+  companyId: string,
+  groupId: string,
+  asOf: IsoDate,
+): Promise<GroupMemberOn[]> =>
+  ex
+    .select({
+      membership: groupMemberships,
+      employee: { id: employees.id, fullName: employees.fullName, email: employees.email },
+    })
+    .from(groupMemberships)
+    .innerJoin(
+      employees,
+      and(eq(employees.companyId, companyId), eq(employees.id, groupMemberships.employeeId)),
+    )
+    .where(
+      and(
+        eq(groupMemberships.companyId, companyId),
+        eq(groupMemberships.groupId, groupId),
+        isNull(groupMemberships.supersededAt),
+        lte(groupMemberships.validFrom, asOf),
+        or(isNull(groupMemberships.validTo), gt(groupMemberships.validTo, asOf)),
+      ),
+    )
+    .orderBy(asc(employees.fullName), asc(groupMemberships.id))
+
 export const groupMembershipQueries = {
   insertGroupMembership,
   getGroupMembershipById,
+  getCurrentGroupMembershipById,
   listCurrentMembershipsForEmployee,
+  listMembersOfGroupOn,
   supersedeGroupMemberships,
 }
 
