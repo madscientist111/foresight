@@ -7,6 +7,7 @@ import {
   IsoDateSchema,
   JobIdSchema,
   NameSchema,
+  textSchema,
 } from './common.js'
 import { CategoryDecisionSchema } from './decisions.js'
 import { listQuerySchema, pageSchema } from './list.js'
@@ -38,7 +39,7 @@ export const EmployeeAttributesSchema = z.strictObject({
   employmentType: EmploymentTypeSchema,
   payType: PayTypeSchema,
   country: CountrySchema,
-  state: z.string().trim().min(1).max(100).nullable().optional(),
+  state: textSchema(100).nullable().optional(),
   departmentId: IdSchema,
   workLocationId: IdSchema.nullable().optional(),
   positionType: PositionTypeSchema,

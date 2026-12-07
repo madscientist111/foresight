@@ -74,6 +74,14 @@ describe('validateCondition', () => {
       condition: cond('tenure_months', 'gte', 1.5),
     },
     {
+      label: 'tenure_months gte 1201 (more than 100 years, exploratory #1)',
+      condition: cond('tenure_months', 'gte', 1201),
+    },
+    {
+      label: 'tenure_months gte 30000 (reaches before year 1, exploratory #1)',
+      condition: cond('tenure_months', 'gte', 30000),
+    },
+    {
       label: "manages_anyone is 'yes' (a string, not a boolean)",
       condition: cond('manages_anyone', 'is', 'yes'),
     },

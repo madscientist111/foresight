@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { BooleanQuerySchema, IdSchema, NameSchema } from './common.js'
+import {
+  BooleanQuerySchema,
+  IdSchema,
+  NUL_BYTE_MESSAGE,
+  NameSchema,
+  hasNoNulByte,
+  textSchema,
+} from './common.js'
 import { listQuerySchema, pageSchema } from './list.js'
 
 // The reference data HR sets up before rules can point at it: departments, work locations,
@@ -8,7 +15,7 @@ import { listQuerySchema, pageSchema } from './list.js'
 // ISO 3166-1 alpha-2, uppercase.
 const CountrySchema = z.string().regex(/^[A-Z]{2}$/)
 
-const StateSchema = z.string().trim().min(1).max(100)
+const StateSchema = textSchema(100)
 
 const CategoryKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
 
@@ -62,6 +69,57 @@ export const RuleFieldSchema = z.strictObject({
 
 export const RuleFieldListSchema = z.array(RuleFieldSchema)
 
+// A policy config is free-form JSON for display. It is bounded so a hostile body can neither
+// overflow the stack of the JSON encoder (depth) nor bloat the row (16K characters of JSON), and
+// it holds no NUL byte, which jsonb refuses.
+export const POLICY_CONFIG_MAX_DEPTH = 10
+export const POLICY_CONFIG_MAX_LENGTH = 16 * 1024
+
+type ConfigProblem = 'depth' | 'nul' | null
+
+// Iterative walk, so a deeply nested value cannot overflow the stack here either; it stops at
+// the first node deeper than the limit.
+const configProblemOf = (config: Record<string, unknown>): ConfigProblem => {
+  const stack: Array<{ value: unknown; depth: number }> = [{ value: config, depth: 1 }]
+  while (stack.length > 0) {
+    const { value, depth } = stack.pop() as { value: unknown; depth: number }
+    if (typeof value === 'string') {
+      if (!hasNoNulByte(value)) return 'nul'
+      continue
+    }
+    if (value === null || typeof value !== 'object') continue
+    if (depth > POLICY_CONFIG_MAX_DEPTH) return 'depth'
+    const entries = Array.isArray(value) ? value.entries() : Object.entries(value)
+    for (const [key, child] of entries) {
+      if (typeof key === 'string' && !hasNoNulByte(key)) return 'nul'
+      stack.push({ value: child, depth: depth + 1 })
+    }
+  }
+  return null
+}
+
+export const PolicyConfigSchema = z.record(z.string(), z.unknown()).superRefine((config, ctx) => {
+  const problem = configProblemOf(config)
+  if (problem === 'depth') {
+    ctx.addIssue({
+      code: 'custom',
+      message: `config must be nested at most ${POLICY_CONFIG_MAX_DEPTH} levels deep`,
+    })
+    return
+  }
+  if (problem === 'nul') {
+    ctx.addIssue({ code: 'custom', message: NUL_BYTE_MESSAGE })
+    return
+  }
+  // Only measured once the depth is known to be small, so JSON.stringify is safe here.
+  if (JSON.stringify(config).length > POLICY_CONFIG_MAX_LENGTH) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `config must be at most ${POLICY_CONFIG_MAX_LENGTH} characters as JSON`,
+    })
+  }
+})
+
 // Create bodies. The company comes from the session, never from the body.
 
 export const CreateDepartmentSchema = z.strictObject({ name: NameSchema })
@@ -83,7 +141,7 @@ export const CreateCategorySchema = z.strictObject({
 export const CreatePolicySchema = z.strictObject({
   categoryId: IdSchema,
   name: NameSchema,
-  config: z.record(z.string(), z.unknown()).optional(),
+  config: PolicyConfigSchema.optional(),
 })
 
 // List queries and pages. Archived rows are hidden unless `includeArchived=true`.

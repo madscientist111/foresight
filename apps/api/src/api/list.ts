@@ -34,14 +34,51 @@ const parseCursorJson = (raw: string): unknown => {
   }
 }
 
+/**
+ * What the sort column a cursor resumes on holds, so a forged value never reaches SQL:
+ * - `string`: a text column (names, emails, keys, ISO dates kept as text).
+ * - `timestamp`: an ISO instant as `toISOString` writes it, which must be a real date.
+ * - `none`: an id-only list; the value is always null.
+ * Without a kind, any string, finite number or null passes, as before.
+ */
+export type CursorValueKind = 'string' | 'timestamp' | 'none'
+
+// The ids every list pages over are Postgres uuids; anything else would fail the cast in SQL.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// What `Date.toISOString` writes; Postgres has no year 0, so neither does a cursor.
+const ISO_INSTANT = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/
+
+// Date.parse rolls 2026-02-30 over to March, so the parsed instant has to print back the same.
+const isIsoInstant = (value: string): boolean => {
+  if (!ISO_INSTANT.test(value)) return false
+
+  const parsed = Date.parse(value)
+  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 19) === value.slice(0, 19)
+}
+
+const fitsKind = (value: CursorValue, kind: CursorValueKind | undefined): boolean => {
+  switch (kind) {
+    case undefined:
+      return true
+    case 'string':
+      return typeof value === 'string'
+    case 'timestamp':
+      return typeof value === 'string' && isIsoInstant(value)
+    case 'none':
+      return value === null
+  }
+}
+
 /** Decodes a cursor produced by `encodeCursor`; anything else is a 422 on `query.cursor`. */
-export const decodeCursor = (raw: string): Cursor => {
+export const decodeCursor = (raw: string, kind?: CursorValueKind): Cursor => {
   const parsed = parseCursorJson(raw)
 
   if (!isCursorTuple(parsed)) throw invalidCursor()
 
   const [value, id] = parsed
-  if (!isCursorValue(value) || typeof id !== 'string' || id === '') throw invalidCursor()
+  if (!isCursorValue(value) || typeof id !== 'string' || !UUID.test(id)) throw invalidCursor()
+  if (!fitsKind(value, kind)) throw invalidCursor()
 
   return { value, id }
 }

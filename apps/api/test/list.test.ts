@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { listQuerySchema, pageSchema } from '@foresight/contracts'
 import { AppError } from '../src/api/errors.js'
-import { decodeCursor, encodeCursor, toPage } from '../src/api/list.js'
+import { decodeCursor, encodeCursor, toPage, type CursorValueKind } from '../src/api/list.js'
+
+// Row ids are Postgres uuids; a cursor id must be one.
+const ID_1 = '0190a3c4-0000-7000-8000-000000000001'
+const ID_2 = '0190a3c4-0000-7000-8000-000000000002'
+const ID_3 = '0190a3c4-0000-7000-8000-000000000003'
+const ID_7 = '0190a3c4-0000-7000-8000-000000000007'
 
 // base64url of an arbitrary JSON text, so the tests can spell out the payload they feed the decoder.
 const b64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64url')
 
-const cursorError = (raw: string): AppError => {
+const cursorError = (raw: string, kind?: CursorValueKind): AppError => {
   try {
-    decodeCursor(raw)
+    decodeCursor(raw, kind)
   } catch (error) {
     if (error instanceof AppError) return error
     throw error
@@ -26,7 +32,7 @@ describe('encodeCursor/decodeCursor', () => {
   ]
 
   it.each(cases)('round-trips %s', (_label, value) => {
-    expect(decodeCursor(encodeCursor(value, 'emp-7'))).toEqual({ value, id: 'emp-7' })
+    expect(decodeCursor(encodeCursor(value, ID_7))).toEqual({ value, id: ID_7 })
   })
 
   it('encodes a JSON 2-tuple as base64url, with no padding or URL-hostile characters', () => {
@@ -43,8 +49,10 @@ describe('encodeCursor/decodeCursor', () => {
     ['valid base64url of a 1-tuple', b64('[1]')],
     ['valid base64url of a 3-tuple', b64('[1,"a","b"]')],
     ['valid base64url of a number id', b64('[1, 2]')],
-    ['valid base64url of a boolean value', b64('[true, "id-1"]')],
-    ['valid base64url of a nested tuple', b64('[["a"], "id-1"]')],
+    ['valid base64url of a boolean value', b64(`[true, "${ID_1}"]`)],
+    ['valid base64url of a nested tuple', b64(`[["a"], "${ID_1}"]`)],
+    ['an id that is not a uuid (exploratory #5)', b64('["x", "notuuid"]')],
+    ['an empty id', b64('["x", ""]')],
     ['valid base64url of a JSON string', b64('"abc"')],
   ]
 
@@ -56,15 +64,49 @@ describe('encodeCursor/decodeCursor', () => {
     expect(error.errors?.[0]?.path).toBe('query.cursor')
     expect(error.errors?.[0]?.message).toBe('Invalid cursor')
   })
+
+  it('accepts a uuid id in any letter case', () => {
+    expect(decodeCursor(encodeCursor('a', ID_1.toUpperCase()))).toEqual({
+      value: 'a',
+      id: ID_1.toUpperCase(),
+    })
+  })
+
+  const accepted: Array<[CursorValueKind, string | number | null]> = [
+    ['string', 'Ada'],
+    ['string', ''],
+    ['timestamp', '2026-12-06T10:00:00.000Z'],
+    ['none', null],
+  ]
+
+  it.each(accepted)('accepts a %s cursor with value %j', (kind, value) => {
+    expect(decodeCursor(encodeCursor(value, ID_1), kind)).toEqual({ value, id: ID_1 })
+  })
+
+  const refused: Array<[CursorValueKind, string | number | null]> = [
+    ['string', 1e300],
+    ['string', null],
+    ['timestamp', 'zz'],
+    ['timestamp', '1'],
+    ['timestamp', '2026-02-30T10:00:00.000Z'],
+    ['timestamp', '0000-01-01T00:00:00.000Z'],
+    ['timestamp', 1e300],
+    ['timestamp', null],
+    ['none', 'x'],
+  ]
+
+  it.each(refused)('refuses a %s cursor with value %j on query.cursor', (kind, value) => {
+    expect(cursorError(encodeCursor(value, ID_1), kind).errors?.[0]?.path).toBe('query.cursor')
+  })
 })
 
 describe('toPage', () => {
   type Row = { id: string; fullName: string }
 
   const rows: Row[] = [
-    { id: 'id-1', fullName: 'Ada' },
-    { id: 'id-2', fullName: 'Grace' },
-    { id: 'id-3', fullName: 'Linus' },
+    { id: ID_1, fullName: 'Ada' },
+    { id: ID_2, fullName: 'Grace' },
+    { id: ID_3, fullName: 'Linus' },
   ]
   const cursorOf = (row: Row): [string, string] => [row.fullName, row.id]
 
@@ -73,7 +115,7 @@ describe('toPage', () => {
 
     expect(page.items).toEqual(rows.slice(0, 2))
     expect(page.nextCursor).not.toBeNull()
-    expect(decodeCursor(page.nextCursor ?? '')).toEqual({ value: 'Grace', id: 'id-2' })
+    expect(decodeCursor(page.nextCursor ?? '')).toEqual({ value: 'Grace', id: ID_2 })
   })
 
   it('returns a null cursor when the fetched rows fit exactly in the page', () => {
