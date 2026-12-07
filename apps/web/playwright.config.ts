@@ -39,7 +39,7 @@ const devServers = [
     env: apiEnv,
   },
   {
-    command: `pnpm exec vite --port ${PORT} --strictPort`,
+    command: `pnpm exec vite --port ${PORT} --strictPort --bypass-lock`,
     url: BASE_URL,
     env: { FORESIGHT_API_URL: `http://localhost:${API_PORT}` },
   },
