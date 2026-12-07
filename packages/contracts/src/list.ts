@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { textSchema } from './common.js'
 
 // Every list endpoint pages in one direction over (sortBy, id); `id` is the tie-breaker, so the
 // same rows come back in the same order on every machine.
@@ -22,7 +23,7 @@ export const listQuerySchema = <
   filters: F
 }) =>
   z.strictObject({
-    query: z.string().trim().min(1).max(200).optional(),
+    query: textSchema(200).optional(),
     sortBy: z.enum(opts.sortBy).default(opts.defaultSortBy),
     sortOrder: SortOrderSchema.default('asc'),
     cursor: z.string().min(1).max(1000).optional(),

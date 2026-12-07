@@ -112,7 +112,7 @@ export const createEmployeeReadService = (deps: EmployeeReadDeps) => {
       managerId: query.managerId,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
-      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor),
+      cursor: query.cursor === undefined ? undefined : decodeCursor(query.cursor, 'string'),
       limit: query.limit,
     })
 

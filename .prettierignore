@@ -8,3 +8,5 @@ docs/LLD.md
 docs/qa-checklist.md
 docs/schema.dbml
 AGENTS.md
+docs/demo-transcript.md
+docs/postman/*.json

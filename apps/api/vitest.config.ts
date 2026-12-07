@@ -12,7 +12,8 @@ export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
     environment: 'node',
-    testTimeout: 20_000,
-    hookTimeout: 30_000,
+    // Generous on purpose: every API test file builds a fresh PGlite database, which is slow on a busy machine.
+    testTimeout: 60_000,
+    hookTimeout: 180_000,
   },
 })

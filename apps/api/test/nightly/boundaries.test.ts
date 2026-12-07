@@ -98,6 +98,30 @@ describe('hireDateWindow', () => {
       to: '2026-12-13',
     })
   })
+
+  // docs/exploratory-findings.md #1: a stored threshold of 30000 months reached year -474 and
+  // threw a RangeError that failed every nightly run of the company.
+  it.each([30000, 1e308, 2 ** 53, 2026 * 12])(
+    'names no one, without throwing, for a threshold of %s months',
+    (months) => {
+      expect(hireDateWindow(span('2026-12-07', '2026-12-10'), months)).toBeNull()
+    },
+  )
+
+  it('clamps the start of a window that reaches before year 100', () => {
+    // 1926 years back from 2026 lands in 0100-12 for the end and before 0100-02 for the start.
+    expect(hireDateWindow(span('2026-01-15', '2026-12-10'), 1926 * 12)).toEqual({
+      from: '0100-02-01',
+      to: '0100-12-13',
+    })
+  })
+
+  it('still computes a 1200-month (100-year) window, the rule cap', () => {
+    expect(hireDateWindow(span('2026-12-07', '2026-12-10'), 1200)).toEqual({
+      from: '1926-12-04',
+      to: '1926-12-13',
+    })
+  })
 })
 
 describe('hiresReachingTenure', () => {
