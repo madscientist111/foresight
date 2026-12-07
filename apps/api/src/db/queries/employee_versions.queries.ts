@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { employeeVersions, type EmployeeVersion, type NewEmployeeVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -73,4 +73,75 @@ export const employeeVersionQueries = {
   getEmployeeVersionById,
   listCurrentVersionsForEmployee,
   supersedeEmployeeVersions,
+}
+
+export type ReportRange = {
+  managerId: string
+  employeeId: string
+  validFrom: string
+  validTo: string | null
+}
+
+/** Current versions of several employees, so a batch never needs one query per employee. */
+export const listCurrentVersionsForEmployees = async (
+  ex: Executor,
+  companyId: string,
+  employeeIds: string[],
+): Promise<EmployeeVersion[]> => {
+  if (employeeIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(employeeVersions)
+    .where(
+      and(
+        eq(employeeVersions.companyId, companyId),
+        inArray(employeeVersions.employeeId, employeeIds),
+        isNull(employeeVersions.supersededAt),
+      ),
+    )
+    .orderBy(
+      asc(employeeVersions.employeeId),
+      asc(employeeVersions.validFrom),
+      asc(employeeVersions.id),
+    )
+}
+
+/**
+ * The ranges over which each manager has a report: current versions that name the manager, minus the
+ * row a manager would get from their own version, which says nothing about managing anyone.
+ */
+export const listCurrentReportRangesForManagers = async (
+  ex: Executor,
+  companyId: string,
+  managerIds: string[],
+): Promise<ReportRange[]> => {
+  if (managerIds.length === 0) return []
+
+  const rows = await ex
+    .select({
+      managerId: employeeVersions.managerId,
+      employeeId: employeeVersions.employeeId,
+      validFrom: employeeVersions.validFrom,
+      validTo: employeeVersions.validTo,
+    })
+    .from(employeeVersions)
+    .where(
+      and(
+        eq(employeeVersions.companyId, companyId),
+        inArray(employeeVersions.managerId, managerIds),
+        ne(employeeVersions.employeeId, employeeVersions.managerId),
+        isNull(employeeVersions.supersededAt),
+      ),
+    )
+    .orderBy(
+      asc(employeeVersions.managerId),
+      asc(employeeVersions.validFrom),
+      asc(employeeVersions.id),
+    )
+
+  // manager_id is nullable on the table; the filter keeps only the rows that have one.
+  return rows.flatMap((row) =>
+    row.managerId === null ? [] : [{ ...row, managerId: row.managerId }],
+  )
 }

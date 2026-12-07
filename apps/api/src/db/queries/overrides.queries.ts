@@ -83,3 +83,24 @@ export const overrideQueries = {
   supersedeOverrides,
   countOverrides,
 }
+
+/** Current overrides of several employees, one query for a whole batch. */
+export const listCurrentOverridesForEmployees = async (
+  ex: Executor,
+  companyId: string,
+  employeeIds: string[],
+): Promise<Override[]> => {
+  if (employeeIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(overrides)
+    .where(
+      and(
+        eq(overrides.companyId, companyId),
+        inArray(overrides.employeeId, employeeIds),
+        isNull(overrides.supersededAt),
+      ),
+    )
+    .orderBy(asc(overrides.employeeId), asc(overrides.validFrom), asc(overrides.id))
+}

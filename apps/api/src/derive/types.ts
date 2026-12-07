@@ -33,7 +33,7 @@ export type Segment = {
   source: 'rule' | 'override' | 'default'
   validFrom: IsoDate
   validTo: IsoDate | null
-  reason: CategoryDecision
+  reason: CategoryDecision // decision on the segment's latest resolved date; explains today when open
 }
 
 export type PolicySetsAtDate = {

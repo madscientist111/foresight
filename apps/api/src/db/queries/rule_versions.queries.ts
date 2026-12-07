@@ -1,5 +1,5 @@
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
-import { ruleVersions, type NewRuleVersion, type RuleVersion } from '../schema/index.js'
+import { and, asc, eq, inArray, isNull, getTableColumns } from 'drizzle-orm'
+import { ruleVersions, rules, type NewRuleVersion, type RuleVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
 
@@ -74,3 +74,17 @@ export const ruleVersionQueries = {
   listCurrentVersionsForRule,
   supersedeRuleVersions,
 }
+
+export type RuleVersionWithName = RuleVersion & { ruleName: string }
+
+/** Every current rule version of the company with the name of its rule, in one query. */
+export const listCurrentRuleVersionsWithNames = async (
+  ex: Executor,
+  companyId: string,
+): Promise<RuleVersionWithName[]> =>
+  ex
+    .select({ ...getTableColumns(ruleVersions), ruleName: rules.name })
+    .from(ruleVersions)
+    .innerJoin(rules, and(eq(rules.id, ruleVersions.ruleId), eq(rules.companyId, companyId)))
+    .where(and(eq(ruleVersions.companyId, companyId), isNull(ruleVersions.supersededAt)))
+    .orderBy(asc(ruleVersions.ruleId), asc(ruleVersions.validFrom), asc(ruleVersions.id))

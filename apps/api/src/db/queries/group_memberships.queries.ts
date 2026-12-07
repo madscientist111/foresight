@@ -74,3 +74,28 @@ export const groupMembershipQueries = {
   listCurrentMembershipsForEmployee,
   supersedeGroupMemberships,
 }
+
+/** Current memberships of several employees, one query for a whole batch. */
+export const listCurrentMembershipsForEmployees = async (
+  ex: Executor,
+  companyId: string,
+  employeeIds: string[],
+): Promise<GroupMembership[]> => {
+  if (employeeIds.length === 0) return []
+
+  return ex
+    .select()
+    .from(groupMemberships)
+    .where(
+      and(
+        eq(groupMemberships.companyId, companyId),
+        inArray(groupMemberships.employeeId, employeeIds),
+        isNull(groupMemberships.supersededAt),
+      ),
+    )
+    .orderBy(
+      asc(groupMemberships.employeeId),
+      asc(groupMemberships.validFrom),
+      asc(groupMemberships.id),
+    )
+}

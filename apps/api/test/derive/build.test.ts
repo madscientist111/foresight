@@ -35,8 +35,8 @@ const snapshotKeys: (keyof EmployeeSnapshot)[] = [
   'hireDate',
 ]
 
-// Segments are compared on the fields the contract fixes; `reason` is asserted separately where it
-// carries a decision worth pinning down.
+// Segments are compared on the fields the contract fixes; `reason` is the decision on the segment's
+// latest resolved date, so it is asserted separately where it carries something worth pinning down.
 const segmentOutline = (list: Segment[]) =>
   list.map(({ categoryId, policyId, source, validFrom, validTo }) => ({
     categoryId,
@@ -596,6 +596,117 @@ describe('segments', () => {
     ])
     const pinned = result.find((segment) => segment.source === 'override')
     expect(pinned?.reason.outcome).toBe('pinned')
+  })
+
+  it('explains an open segment with the decision of its latest resolved date', () => {
+    const ctx = companyContext({
+      categories: [{ id: 'vacation', key: 'vacation', cardinality: 'one' }],
+      ruleVersions: [
+        rule({
+          ruleId: 'r-base',
+          validFrom: '2020-01-01',
+          priority: 1,
+          policies: gives('vacation', 'vac-15'),
+        }),
+        rule({
+          ruleId: 'r-late',
+          validFrom: '2025-06-01',
+          priority: 9,
+          policies: gives('vacation', 'vac-20'),
+        }),
+      ],
+    })
+    const tl = timeline({
+      versions: [version({ validFrom: '2024-12-07', hireDate: '2024-12-07' })],
+    })
+
+    const result = segments(ctx, tl, '2024-12-07', '2026-12-06')
+
+    // The policy never changes, so the boundary at 2025-06-01 merges: one open segment.
+    expect(segmentOutline(result)).toEqual([
+      {
+        categoryId: 'vacation',
+        policyId: 'vac-15',
+        source: 'rule',
+        validFrom: '2024-12-07',
+        validTo: null,
+      },
+    ])
+    const [segment] = result
+    expect(segment?.reason.outcome).toBe('picked')
+    expect(segment?.reason.decidedAt).toBe('priority')
+    // The late rule lost on 2025-06-01 and must stay visible in the reason of the open row.
+    expect(segment?.reason.candidates.map(({ ruleId, lostAt }) => ({ ruleId, lostAt }))).toEqual([
+      { ruleId: 'r-base', lostAt: undefined },
+      { ruleId: 'r-late', lostAt: 'priority' },
+    ])
+  })
+
+  it('explains a closed segment with the decision of the last date it was held', () => {
+    const ctx = companyContext({
+      categories: [{ id: 'vacation', key: 'vacation', cardinality: 'one' }],
+      ruleVersions: [
+        rule({
+          ruleId: 'r-base',
+          validFrom: '2020-01-01',
+          priority: 1,
+          policies: gives('vacation', 'vac-15'),
+        }),
+        rule({
+          ruleId: 'r-late',
+          validFrom: '2025-06-01',
+          priority: 9,
+          policies: gives('vacation', 'vac-20'),
+        }),
+      ],
+    })
+    const tl = timeline({
+      versions: [version({ validFrom: '2024-12-07', hireDate: '2024-12-07' })],
+      overrides: [
+        {
+          overrideId: 'pin-vac-20',
+          kind: 'pin',
+          policyId: 'vac-20',
+          categoryId: 'vacation',
+          validFrom: '2026-01-01',
+          validTo: '2026-06-01',
+        },
+      ],
+    })
+
+    const result = segments(ctx, tl, '2024-12-07', '2026-12-06')
+
+    expect(segmentOutline(result)).toEqual([
+      {
+        categoryId: 'vacation',
+        policyId: 'vac-15',
+        source: 'rule',
+        validFrom: '2024-12-07',
+        validTo: '2026-01-01',
+      },
+      {
+        categoryId: 'vacation',
+        policyId: 'vac-15',
+        source: 'rule',
+        validFrom: '2026-06-01',
+        validTo: null,
+      },
+      {
+        categoryId: 'vacation',
+        policyId: 'vac-20',
+        source: 'override',
+        validFrom: '2026-01-01',
+        validTo: '2026-06-01',
+      },
+    ])
+    // The first segment was held on 2024-12-07 and 2025-06-01; only the later decision tells why.
+    const [closed] = result
+    expect(closed?.reason.decidedAt).toBe('priority')
+    expect(closed?.reason.candidates.map(({ ruleId, lostAt }) => ({ ruleId, lostAt }))).toEqual([
+      { ruleId: 'r-base', lostAt: undefined },
+      { ruleId: 'r-late', lostAt: 'priority' },
+    ])
+    expect(result[2]?.reason.outcome).toBe('pinned')
   })
 
   it('ends every segment on the last version validTo when the employee leaves', () => {

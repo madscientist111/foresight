@@ -452,7 +452,7 @@ export const SEED_EMPLOYEES: SeedEmployee[] = [
   employee('Omar Haddad', 'omar@acme.test', {
     validFrom: '2024-09-02',
     employmentType: 'contractor',
-    payType: 'hourly',
+    payType: 'salaried',
     country: 'US',
     state: 'TX',
     department: 'Finance',

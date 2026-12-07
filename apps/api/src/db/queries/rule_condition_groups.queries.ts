@@ -1,6 +1,7 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, getTableColumns, isNull } from 'drizzle-orm'
 import {
   ruleConditionGroups,
+  ruleVersions,
   type NewRuleConditionGroup,
   type RuleConditionGroup,
 } from '../schema/index.js'
@@ -54,3 +55,26 @@ export const ruleConditionGroupQueries = {
   getRuleConditionGroupById,
   listGroupsForRuleVersion,
 }
+
+/** The condition groups of every current rule version, ordered by rule version, kind and position. */
+export const listGroupsForCurrentRuleVersions = async (
+  ex: Executor,
+  companyId: string,
+): Promise<RuleConditionGroup[]> =>
+  ex
+    .select({ ...getTableColumns(ruleConditionGroups) })
+    .from(ruleConditionGroups)
+    .innerJoin(
+      ruleVersions,
+      and(
+        eq(ruleVersions.id, ruleConditionGroups.ruleVersionId),
+        eq(ruleVersions.companyId, companyId),
+      ),
+    )
+    .where(and(eq(ruleConditionGroups.companyId, companyId), isNull(ruleVersions.supersededAt)))
+    .orderBy(
+      asc(ruleConditionGroups.ruleVersionId),
+      asc(ruleConditionGroups.kind),
+      asc(ruleConditionGroups.position),
+      asc(ruleConditionGroups.id),
+    )
