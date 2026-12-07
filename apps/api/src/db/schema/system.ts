@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import { organization, user } from './auth.js'
 import { timestamps } from './columns.js'
 import { actorTypeEnum, jobStatusEnum } from './enums.js'
 
@@ -19,7 +20,9 @@ export const recomputeJobs = pgTable(
   'recompute_jobs',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     scope: jsonb('scope').$type<Record<string, unknown>>().notNull(),
     scopeKey: text('scope_key'),
     batchOf: uuid('batch_of').references((): AnyPgColumn => recomputeJobs.id),
@@ -46,9 +49,11 @@ export const events = pgTable(
   'events',
   {
     id: uuid('id').primaryKey(),
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     actorType: actorTypeEnum('actor_type').notNull(),
-    actorId: text('actor_id'),
+    actorId: text('actor_id').references(() => user.id),
     entityType: text('entity_type').notNull(),
     entityId: uuid('entity_id').notNull(),
     action: text('action').notNull(),
@@ -65,7 +70,9 @@ export const events = pgTable(
 export const nightlyRuns = pgTable(
   'nightly_runs',
   {
-    companyId: text('company_id').notNull(),
+    companyId: text('company_id')
+      .notNull()
+      .references(() => organization.id),
     runDate: date('run_date', { mode: 'string' }).notNull(),
     status: text('status').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),

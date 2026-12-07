@@ -4,14 +4,14 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 
 | ID | Given | When | Then | Level | Issue | Status |
 |---|---|---|---|---|---|---|
-| R1 | Priya: US, CA, salaried. Rules: California semi-monthly (US, CA, salaried), US bi-weekly (US, priority 10) | Resolve 2026-12-06 | Semi-monthly; `decidedAt = specificity`; US bi-weekly `lostAt = specificity` | 1 | #14 | todo |
+| R1 | Priya: US, CA, salaried. Rules: California semi-monthly (US, CA, salaried), US bi-weekly (US, priority 10) | Resolve 2026-12-06 | Semi-monthly; `decidedAt = specificity`; US bi-weekly `lostAt = specificity` | 1 | #14 | pass |
 | R2 | Two rules, equal specificity, equal priority, same `valid_from` | Save the second rule | 422 `priority_required` | 1 | #16 | todo |
-| R3 | Two rules, equal specificity and priority, different `valid_from` | Resolve | Earlier `valid_from` wins; `decidedAt = effective_date` | 1 | #14 | todo |
-| R4 | A pin on someone a rule's exception leaves out | Resolve | The pin wins; exceptions only stop their own rule | 1 | #14 | todo |
-| R5 | `many` category: rule gives Figma; HR blocks Figma for Sam | Resolve Sam | No Figma; `outcome = none`, `blocked` lists Figma | 1 | #14 | todo |
-| R6 | `many` category: Figma both pinned and given by a rule | Resolve | One assignment, `source = override` | 1 | #14 | todo |
-| R7 | `one` category, no rule matches | Resolve | Default policy with `source = default`; without a default, a gap | 1 | #14 | todo |
-| R8 | Hire 2024-01-31; rule `tenure_months gte 1` | Resolve 2024-02-28 and 2024-02-29 | Not matched on 28 Feb; matched on 29 Feb; Recompute boundary is 29 Feb | 1 | #14 | todo |
+| R3 | Two rules, equal specificity and priority, different `valid_from` | Resolve | Earlier `valid_from` wins; `decidedAt = effective_date` | 1 | #14 | pass |
+| R4 | A pin on someone a rule's exception leaves out | Resolve | The pin wins; exceptions only stop their own rule | 1 | #14 | pass |
+| R5 | `many` category: rule gives Figma; HR blocks Figma for Sam | Resolve Sam | No Figma; `outcome = none`, `blocked` lists Figma | 1 | #14 | pass |
+| R6 | `many` category: Figma both pinned and given by a rule | Resolve | One assignment, `source = override` | 1 | #14 | pass |
+| R7 | `one` category, no rule matches | Resolve | Default policy with `source = default`; without a default, a gap | 1 | #14 | pass |
+| R8 | Hire 2024-01-31; rule `tenure_months gte 1` | Resolve 2024-02-28 and 2024-02-29 | Not matched on 28 Feb; matched on 29 Feb; Recompute boundary is 29 Feb | 1 | #14 | pass |
 | C1 | Sam hired 2024-12-07; rule tenure >= 24 months -> 20 days | Nightly for 2026-12-07 | 15-day row ends, 20-day row starts on 2026-12-07; one `assignment_changes` row dated 2026-12-07 | 1 | #19 | todo |
 | C2 | Priya's state entered as TX from 1 Jul; really CA | Correction (`mode: correction`) | TX rows superseded; assignments from 1 Jul rewritten; `GET /employees/:id?knownAt=` before the fix shows TX | 1 | #16, #17 | todo |
 | C3 | Dana is Ana's only report; Ana has manager training via `manages_anyone` | Offboard Dana | Dana and Ana recomputed; Ana loses the training from Dana's last day | 1 | #17 | todo |
@@ -25,7 +25,7 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 | A3 | New hire starting 2027-01-05 | `POST /employees/preview`, then read 2026-12-20 after creation | Preview shows their policies; read on 2026-12-20 shows none | 1 | #16, #18 | todo |
 | A4 | Two overlapping pins in a `one` category | Second `POST /overrides` | 409 `override_conflict` | 1 | #13, #16 | DB level pass (#13: `overrides_one_pin_per_category`, test/db-constraints.test.ts); API 409 pending #16 |
 | A5 | A block override on a `one` category | `POST /overrides` | 422 `block_on_one_category` | 1 | #16 | todo |
-| A6 | User of company A | Reads an employee of company B by ID | 404 | 1 | #15 | todo |
+| A6 | User of company A | Reads an employee of company B by ID | 404 | 1 | #15 | pass |
 | A7 | Employee role | Calls an HR route | 403; `/me/policies` returns only their own record | 1 | #15, #18 | todo |
 | A8 | Any error response | | Has `X-Request-Id` header and `requestId` in the Problem Details body | 1 | #12 | pass (`apps/api/test/errors.test.ts`) |
 | F1 | A consumer polls the change feed while a batch is committing | Read `/assignment-changes` | Rows newer than 30 s are held back; no row is ever skipped | 1 | #18 | todo |

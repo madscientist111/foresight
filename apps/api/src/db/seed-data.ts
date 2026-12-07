@@ -658,3 +658,95 @@ export const SEED_OVERRIDES: SeedOverride[] = [
     reason: 'licence review',
   },
 ]
+
+// ---- Logins and the second company (step 4) ----
+
+import type { Role } from '../api/context.js'
+
+export const SEED_COMPANY_SLUG = 'acme'
+
+/** The demo password every seed login has. */
+export const SEED_PASSWORD = 'foresight-demo'
+
+/** A second company, so switching the active company has something to switch to. */
+export const GLOBEX_COMPANY_ID = '01938a5c-0000-7000-8000-000000000b1e'
+export const GLOBEX_COMPANY_NAME = 'Globex'
+export const GLOBEX_COMPANY_SLUG = 'globex'
+export const GLOBEX_TIMEZONE = 'Europe/London'
+
+/** Globex's two employees: enough to see a company boundary, no rules or reference data. */
+export const GLOBEX_EMPLOYEES: SeedEmployee[] = [
+  employee('Alice Moore', 'alice@globex.test', {
+    validFrom: '2023-01-01',
+    employmentType: 'full_time',
+    payType: 'salaried',
+    country: 'GB',
+    state: null,
+    workLocation: null,
+    positionType: 'ic',
+    positionLevel: 55,
+    workMode: 'hybrid',
+    manager: null,
+    hireDate: '2023-01-01',
+  }),
+  employee('Ben Carter', 'ben@globex.test', {
+    validFrom: '2023-01-01',
+    employmentType: 'full_time',
+    payType: 'salaried',
+    country: 'GB',
+    state: null,
+    workLocation: null,
+    positionType: 'ic',
+    positionLevel: 50,
+    workMode: 'office',
+    manager: null,
+    hireDate: '2023-01-01',
+  }),
+]
+
+export type SeedUserMembership = {
+  companyId: string
+  role: Role
+  /** The employee row in that company this login belongs to, when there is one. */
+  employeeEmail?: string
+}
+
+export type SeedUser = { email: string; name: string; memberships: SeedUserMembership[] }
+
+export const SEED_USERS: SeedUser[] = [
+  {
+    email: 'hr@acme.test',
+    name: 'Hana Ito',
+    memberships: [{ companyId: SEED_COMPANY_ID, role: 'hr_admin' }],
+  },
+  {
+    email: 'owner@acme.test',
+    name: 'Grace Chen',
+    memberships: [{ companyId: SEED_COMPANY_ID, role: 'owner', employeeEmail: 'grace@acme.test' }],
+  },
+  {
+    email: 'priya@acme.test',
+    name: 'Priya Sharma',
+    memberships: [
+      { companyId: SEED_COMPANY_ID, role: 'employee', employeeEmail: 'priya@acme.test' },
+    ],
+  },
+  {
+    email: 'sam@acme.test',
+    name: 'Sam Lee',
+    memberships: [{ companyId: SEED_COMPANY_ID, role: 'employee', employeeEmail: 'sam@acme.test' }],
+  },
+  {
+    email: 'hr@globex.test',
+    name: 'Gil Bates',
+    memberships: [{ companyId: GLOBEX_COMPANY_ID, role: 'hr_admin' }],
+  },
+  {
+    email: 'multi@acme.test',
+    name: 'Morgan Lee',
+    memberships: [
+      { companyId: SEED_COMPANY_ID, role: 'hr_admin' },
+      { companyId: GLOBEX_COMPANY_ID, role: 'hr_admin' },
+    ],
+  },
+]

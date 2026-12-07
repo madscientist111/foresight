@@ -1,11 +1,16 @@
+import type { Role } from '../api/context.js'
+import type { Auth } from '../auth/auth.js'
+import { createAuthUser } from '../auth/users.js'
 import { uuidv7 } from '../lib/uuid.js'
 import { insertCategory, getCategoryById } from './queries/categories.queries.js'
 import { insertCategoryDefault } from './queries/category_defaults.queries.js'
 import { insertDepartment, listLiveDepartments } from './queries/departments.queries.js'
 import { insertEmployeeVersion } from './queries/employee_versions.queries.js'
-import { insertEmployee } from './queries/employees.queries.js'
+import { insertEmployee, setEmployeeUser } from './queries/employees.queries.js'
 import { insertGroupMembership } from './queries/group_memberships.queries.js'
 import { insertGroup } from './queries/groups.queries.js'
+import { insertMember } from './queries/member.queries.js'
+import { insertOrganization } from './queries/organization.queries.js'
 import { insertOverride } from './queries/overrides.queries.js'
 import { getPolicyById, insertPolicy } from './queries/policies.queries.js'
 import { insertRuleConditionGroup } from './queries/rule_condition_groups.queries.js'
@@ -13,6 +18,7 @@ import { insertRuleCondition } from './queries/rule_conditions.queries.js'
 import { insertRuleVersionPolicy } from './queries/rule_version_policies.queries.js'
 import { insertRuleVersion } from './queries/rule_versions.queries.js'
 import { insertRule } from './queries/rules.queries.js'
+import { getUserByEmail } from './queries/user.queries.js'
 import { insertWorkLocation } from './queries/work_locations.queries.js'
 import type { Executor } from './types.js'
 
@@ -81,13 +87,13 @@ const firstNameOf = (fullName: string): string => {
   return first ? first.toLowerCase() : 'employee'
 }
 
-// No database write: the organization table arrives in step 4.
-const company = async (
-  opts: { companyId?: string; timezone?: string } = {},
-): Promise<CompanyRef> => ({
-  companyId: opts.companyId ?? uuidv7(),
-  timezone: opts.timezone ?? 'America/Los_Angeles',
-})
+const localPartOf = (email: string): string => {
+  const [local] = email.toLowerCase().split('@')
+  return local && local.length > 0 ? local : 'user'
+}
+
+/** Default password for fixture users; tests sign in with the value `builders.user` returns. */
+const DEFAULT_USER_PASSWORD = 'foresight-test'
 
 /** The value as stored in `rule_conditions.values`: always an array. */
 const conditionValues = (value: ConditionValue | ConditionValue[]): ConditionValue[] =>
@@ -96,11 +102,64 @@ const conditionValues = (value: ConditionValue | ConditionValue[]): ConditionVal
 /**
  * Builds input rows for tests, the seed script and demos: writes only through the query modules,
  * makes ids with uuidv7 and returns them. Never writes resolver outputs, changes, events or jobs.
+ *
+ * With `auth`, it also makes logins. `createAuthUser` writes through better-auth's own database
+ * handle, not through `ex`, so never call `user()` while a transaction on the same PGlite database
+ * is open: the two writers deadlock.
  */
-export const createBuilders = (ex: Executor, opts: { now: Date }) => {
-  const { now } = opts
+export const createBuilders = (ex: Executor, opts: { now: Date; auth?: Auth }) => {
+  const { now, auth } = opts
   // One `General` department per company, however many employees land in it.
   const generalDepartmentByCompany = new Map<string, string>()
+  // Passwords of the users this builder made, so a second membership returns the real one.
+  const passwordByEmail = new Map<string, string>()
+
+  const company = async (
+    options: { companyId?: string; timezone?: string; name?: string; slug?: string } = {},
+  ): Promise<CompanyRef> => {
+    const companyId = options.companyId ?? uuidv7()
+    const row = await insertOrganization(ex, companyId, {
+      name: options.name ?? `Company ${companyId.slice(-6)}`,
+      slug: options.slug ?? `co-${companyId.replaceAll('-', '')}`,
+      timezone: options.timezone ?? 'America/Los_Angeles',
+      now,
+    })
+    return { companyId: row.id, timezone: row.timezone }
+  }
+
+  /**
+   * A login plus its membership; with `employeeId`, the employee row is linked to it too.
+   * An existing email is reused, so the same person can hold memberships in two companies:
+   * its password is not reset, and the one it was created with is returned.
+   */
+  const user = async (
+    co: CompanyRef,
+    spec: {
+      email: string
+      role: Role
+      name?: string
+      password?: string
+      employeeId?: string
+    },
+  ): Promise<{ id: string; email: string; password: string }> => {
+    if (!auth) throw new Error('builders.user needs auth')
+    const email = spec.email.toLowerCase()
+    const password = passwordByEmail.get(email) ?? spec.password ?? DEFAULT_USER_PASSWORD
+    const existing = await getUserByEmail(ex, email)
+    const row =
+      existing ??
+      (await createAuthUser(auth, {
+        email,
+        name: spec.name ?? localPartOf(email),
+        password,
+      }))
+    passwordByEmail.set(email, password)
+    await insertMember(ex, co.companyId, { userId: row.id, role: spec.role, now })
+    if (spec.employeeId !== undefined) {
+      await setEmployeeUser(ex, co.companyId, spec.employeeId, row.id, now)
+    }
+    return { id: row.id, email: row.email, password }
+  }
 
   const department = async (
     co: CompanyRef,
@@ -380,6 +439,7 @@ export const createBuilders = (ex: Executor, opts: { now: Date }) => {
 
   return {
     company,
+    user,
     department,
     workLocation,
     group,
