@@ -17,6 +17,8 @@ import type { Role } from './api/context.js'
 import { clockFromEnv } from './lib/clock.js'
 import { createLogger } from './lib/logger.js'
 import { createRecompute, enqueueStartupJobs } from './recompute/index.js'
+import { listCompaniesForNightly } from './db/queries/nightly_runs.queries.js'
+import { createNightly, createNightlyScheduler } from './nightly/index.js'
 
 const DEFAULT_PORT = 8787
 
@@ -127,6 +129,9 @@ const startServer = async (): Promise<void> => {
   const drained = await recompute.drain()
   console.log(`Recompute: ${startupJobs.length} start-up jobs queued, ${drained} jobs run`)
 
+  // The nightly runner is the same catch-up the endpoint offers and the scheduler calls.
+  const nightly = createNightly({ db: handle.db, clock, logger, recompute })
+
   const app = createApp({
     db: handle.db,
     dbKind: handle.kind,
@@ -134,10 +139,27 @@ const startServer = async (): Promise<void> => {
     logger,
     auth,
     webDistDir: WEB_DIST_DIR,
+    nightly,
   })
 
   const server: ServerType = serve({ fetch: app.fetch, port })
   recompute.startWorkers({ count: readWorkerCount(handle.kind) })
+
+  // A pinned clock has no midnight to wait for: the demo moves the date through the endpoint.
+  const scheduler = isPinned(clock)
+    ? undefined
+    : createNightlyScheduler({
+        now: clock.now,
+        listCompanies: () => listCompaniesForNightly(handle.db),
+        runNightly: nightly.runNightly,
+        logger,
+      })
+  scheduler?.start()
+  console.log(
+    scheduler === undefined
+      ? 'Nightly: clock pinned, scheduler off (POST /api/admin/nightly moves the date)'
+      : 'Nightly: scheduler every 15 min',
+  )
   const today = isPinned(clock) ? `${clock.today()} pinned` : `${clock.today()} real`
   console.log(
     `Foresight running at http://localhost:${port}  (today: ${today}, db: ${handle.kind})`,
@@ -150,6 +172,7 @@ const startServer = async (): Promise<void> => {
 
     logger.info('shutting down', { signal })
     server.close()
+    scheduler?.stop()
     await recompute.stop()
     await handle.close()
   }

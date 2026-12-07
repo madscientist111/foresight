@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, between, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
 import { employeeVersions, type EmployeeVersion, type NewEmployeeVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -253,3 +253,56 @@ export const recomputeEmployeeVersionQueries = {
   listEmployeeIdsMatchingVersionFilter,
   earliestCurrentVersionStart,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Nightly lookups (Step 8): the version boundaries and hire dates a nightly span has to resolve.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Current versions that start or end inside `span` (both ends inclusive), as the employee whose
+ * record moved and the manager whose report it was. The runs of a version are not merged here: the
+ * caller only needs the people.
+ */
+export const listVersionBoundariesBetween = async (
+  ex: Executor,
+  companyId: string,
+  span: { from: string; to: string },
+): Promise<{ employeeId: string; managerId: string | null }[]> =>
+  ex
+    .select({ employeeId: employeeVersions.employeeId, managerId: employeeVersions.managerId })
+    .from(employeeVersions)
+    .where(
+      and(
+        eq(employeeVersions.companyId, companyId),
+        isNull(employeeVersions.supersededAt),
+        or(
+          between(employeeVersions.validFrom, span.from, span.to),
+          between(employeeVersions.validTo, span.from, span.to),
+        ),
+      ),
+    )
+    .orderBy(asc(employeeVersions.employeeId), asc(employeeVersions.id))
+
+/**
+ * The `(employee, hire_date)` pairs whose current version was recorded with a hire date in `range`,
+ * so a tenure anniversary can be found from the employee_versions index instead of a full scan.
+ */
+export const listCurrentHireDatesBetween = async (
+  ex: Executor,
+  companyId: string,
+  range: { from: string; to: string },
+): Promise<{ employeeId: string; hireDate: string }[]> =>
+  ex
+    .selectDistinct({
+      employeeId: employeeVersions.employeeId,
+      hireDate: employeeVersions.hireDate,
+    })
+    .from(employeeVersions)
+    .where(
+      and(
+        eq(employeeVersions.companyId, companyId),
+        isNull(employeeVersions.supersededAt),
+        between(employeeVersions.hireDate, range.from, range.to),
+      ),
+    )
+    .orderBy(asc(employeeVersions.employeeId), asc(employeeVersions.hireDate))

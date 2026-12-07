@@ -76,3 +76,18 @@ export const clockFromEnv = (
 
   throw new Error(`FORESIGHT_TODAY must be unset, "real" or YYYY-MM-DD; got "${value}"`)
 }
+
+/**
+ * The calendar day (YYYY-MM-DD) of `instant` in `timezone`, read the same way as `createSystemClock`
+ * but for a caller that holds one instant and a timezone it did not build the clock with.
+ */
+export const calendarDateIn = (instant: Date, timezone: string): string => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(instant)
+
+  return `${partValue(parts, 'year')}-${partValue(parts, 'month')}-${partValue(parts, 'day')}`
+}
