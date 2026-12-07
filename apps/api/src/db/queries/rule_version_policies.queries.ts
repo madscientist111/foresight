@@ -74,3 +74,27 @@ export const listPoliciesForCurrentRuleVersions = async (
     )
     .where(and(eq(ruleVersionPolicies.companyId, companyId), isNull(ruleVersions.supersededAt)))
     .orderBy(asc(ruleVersionPolicies.ruleVersionId), asc(ruleVersionPolicies.policyId))
+
+/** Every policy the rule ever names, over its current and superseded versions. */
+export const listPolicyIdsOfRule = async (
+  ex: Executor,
+  companyId: string,
+  ruleId: string,
+): Promise<string[]> => {
+  const rows = await ex
+    .selectDistinct({ policyId: ruleVersionPolicies.policyId })
+    .from(ruleVersionPolicies)
+    .innerJoin(
+      ruleVersions,
+      and(
+        eq(ruleVersions.id, ruleVersionPolicies.ruleVersionId),
+        eq(ruleVersions.companyId, companyId),
+      ),
+    )
+    .where(and(eq(ruleVersionPolicies.companyId, companyId), eq(ruleVersions.ruleId, ruleId)))
+    .orderBy(asc(ruleVersionPolicies.policyId))
+  return rows.map((row) => row.policyId)
+}
+
+/** The Step 6 Recompute rule-version policy lookups, grouped so a service can take them as one. */
+export const recomputeRuleVersionPolicyQueries = { listPolicyIdsOfRule }

@@ -264,6 +264,30 @@ Seed users (password `foresight-demo` for all):
 
 Routes so far: `GET /api/me` (any member) returns the user, the active company, the role and the caller's `employeeId` in that company; `GET /api/employees/{id}` (HR only) returns `{ id, fullName, email }` (Step 5 extends it).
 
+## Recompute (step 6)
+
+`src/recompute/` is the only writer of `policy_assignments` and `assignment_changes` (a test greps the imports). It turns `recompute_jobs` rows into stored assignments and change rows.
+
+- `plan.ts` is pure: `planEmployeeWrites({ stored, desired, from, today })` diffs the stored rows against the derive segments and returns inserts, updates, deletes and change rows. A run that finds nothing to change writes nothing (`updated_at` stays).
+- `worker.ts`: `createRecompute({ db, clock, logger })` gives `runOne(workerId)`, `drain()`, `startWorkers({ count, pollMs })` and `stop()`. Each employee is recomputed in its own transaction under `pg_advisory_xact_lock`. Claims use `FOR UPDATE SKIP LOCKED` ordered by `run_after, id`; locks older than 5 minutes are reclaimed (re-queued, or merged into a queued job with the same key); an error re-queues the job with `run_after = now + attempts * 2 s`; the 5th attempt marks it `failed`.
+- `affected.ts`: a `rule:<id>` job recomputes everyone a version of the rule could match (its include conditions turned into SQL on `employee_versions`; tenure, group and manages-anyone conditions count as true) plus everyone holding one of its policies; a `cat:<id>` job recomputes everyone employed from `from`. Both split into batch jobs of 500 (`batch_of`).
+- Start-up: after the seed, a company that has never had a recompute job gets one batch job for all its employees from its earliest version start, and the queue is drained before the server listens. A second start on a persistent database enqueues nothing and writes nothing.
+
+| Variable            | Default                    | Meaning                              |
+| ------------------- | -------------------------- | ------------------------------------ |
+| `RECOMPUTE_WORKERS` | 1 on PGlite, 4 on Postgres | In-process workers polling the queue |
+
+Two-worker check on real Postgres (skipped without `TEST_DATABASE_URL`):
+
+```sh
+docker compose -p foresight-step6 up -d --wait
+cd apps/api
+TEST_DATABASE_URL=postgres://foresight:foresight@localhost:5433/foresight npx vitest run test/recompute/concurrency.test.ts
+docker compose -p foresight-step6 down
+```
+
+Timing spike (not part of the gate): `pnpm --filter @foresight/api build && node apps/api/scripts/spike-recompute.ts [employees]` seeds N employees (default 2,000) in an in-memory PGlite, runs one company-wide rule job and prints employees per second and ms per employee.
+
 ## Tracing a request by its ID
 
 Every response carries `X-Request-Id` (taken from the incoming header when it matches `^[A-Za-z0-9._-]{1,128}$`, otherwise a new UUIDv7). Every Problem Details body repeats it as `requestId`, and every log line is one JSON object with a `requestId` field, including the access line (`msg: "request"`, method, path, status, ms). To follow one request:

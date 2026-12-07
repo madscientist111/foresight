@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
 import { employeeVersions, type EmployeeVersion, type NewEmployeeVersion } from '../schema/index.js'
 import type { Executor } from '../types.js'
 import { touch } from './helpers.js'
@@ -144,4 +144,67 @@ export const listCurrentReportRangesForManagers = async (
   return rows.flatMap((row) =>
     row.managerId === null ? [] : [{ ...row, managerId: row.managerId }],
   )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recompute lookups (Step 6): who has a boundary in a date span.
+// ---------------------------------------------------------------------------------------------
+
+/** A current version that overlaps `[from, to]`; both ends are inclusive in the filter. */
+const overlappingCurrentVersions = (companyId: string, range: { from: string; to: string }) =>
+  and(
+    eq(employeeVersions.companyId, companyId),
+    isNull(employeeVersions.supersededAt),
+    lte(employeeVersions.validFrom, range.to),
+    or(isNull(employeeVersions.validTo), gt(employeeVersions.validTo, range.from)),
+  )
+
+export const listEmployeeIdsWithVersionBetween = async (
+  ex: Executor,
+  companyId: string,
+  range: { from: string; to: string },
+): Promise<string[]> => {
+  const rows = await ex
+    .selectDistinct({ employeeId: employeeVersions.employeeId })
+    .from(employeeVersions)
+    .where(overlappingCurrentVersions(companyId, range))
+    .orderBy(asc(employeeVersions.employeeId))
+  return rows.map((row) => row.employeeId)
+}
+
+/**
+ * The same lookup narrowed by a Drizzle condition over employee_versions columns: the rule/cat
+ * job's "everyone the version matches" is this, with the rule's conditions turned into SQL.
+ */
+export const listEmployeeIdsMatchingVersionFilter = async (
+  ex: Executor,
+  companyId: string,
+  range: { from: string; to: string },
+  filter: SQL,
+): Promise<string[]> => {
+  const rows = await ex
+    .selectDistinct({ employeeId: employeeVersions.employeeId })
+    .from(employeeVersions)
+    .where(and(overlappingCurrentVersions(companyId, range), filter))
+    .orderBy(asc(employeeVersions.employeeId))
+  return rows.map((row) => row.employeeId)
+}
+
+/** The earliest `valid_from` among current versions, or null when the company has none. */
+export const earliestCurrentVersionStart = async (
+  ex: Executor,
+  companyId: string,
+): Promise<string | null> => {
+  const rows = await ex
+    .select({ earliest: sql<string | null>`min(${employeeVersions.validFrom})` })
+    .from(employeeVersions)
+    .where(and(eq(employeeVersions.companyId, companyId), isNull(employeeVersions.supersededAt)))
+  return rows[0]?.earliest ?? null
+}
+
+/** The Step 6 Recompute employee lookups, grouped so a service can take them as one dependency. */
+export const recomputeEmployeeVersionQueries = {
+  listEmployeeIdsWithVersionBetween,
+  listEmployeeIdsMatchingVersionFilter,
+  earliestCurrentVersionStart,
 }
