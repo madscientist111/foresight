@@ -21,6 +21,9 @@ import { createMembershipRoutes } from './api/routes/memberships.routes.js'
 import { createReferenceRoutes } from './api/routes/reference.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
+import { createNightlyRoutes } from './api/routes/nightly.routes.js'
+import { createRecompute } from './recompute/index.js'
+import { createNightly, type Nightly } from './nightly/index.js'
 import type { DefineRouteDeps } from './define/wiring.js'
 import { createMeService } from './services/me.service.js'
 
@@ -38,6 +41,8 @@ export type AppDeps = {
   pipelineTestHooks?: PipelineTestHooks
   // The built web app; null, unset or missing dir means the API serves no static files.
   webDistDir?: string | null
+  // The nightly runner; built here when absent, so a test can hand in its own.
+  nightly?: Nightly
 }
 
 const OPENAPI_CONFIG = {
@@ -96,6 +101,21 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
   app.route('/', createEmployeeRoutes(defineDeps))
   app.route('/', createEmployeeChangeRoutes(defineDeps))
   app.route('/', createMembershipRoutes(defineDeps))
+  app.route(
+    '/',
+    createNightlyRoutes({
+      resolveSession,
+      dbKind: deps.dbKind,
+      nightly:
+        deps.nightly ??
+        createNightly({
+          db: deps.db,
+          clock: deps.clock,
+          logger: deps.logger,
+          recompute: createRecompute({ db: deps.db, clock: deps.clock, logger: deps.logger }),
+        }),
+    }),
+  )
   if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps, resolveSession))
 
   app.doc31('/api/openapi.json', OPENAPI_CONFIG)
