@@ -1,16 +1,17 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { RouteConfig } from '@hono/zod-openapi'
-import type { Env, MiddlewareHandler } from 'hono'
-import type { AppContext, AppEnv, ResolveSession } from '../context.js'
+import type { Context, Next } from 'hono'
+import type { AppEnv, ResolveSession } from '../context.js'
 import { conflict } from '../errors.js'
+import { requireRole } from '../pipeline.js'
 import {
-  createRequireSession,
-  eligibility,
-  load,
-  requireRole,
-  validateRequest,
-  type AuthedEnv,
-} from '../pipeline.js'
+  createPipeline,
+  jsonBody,
+  jsonResponse,
+  problemResponses,
+  type CheckArgs,
+  type LoadArgs,
+} from '../route-kit.js'
 
 export type Widget = { id: string; status: 'open' | 'locked' }
 
@@ -34,24 +35,6 @@ const WidgetResponseSchema = z.strictObject({
   status: z.enum(['open', 'locked']),
 })
 
-// What `load('widget', …)` leaves on the context; the eligibility check reads it.
-type WidgetEnv = { Variables: { widget: Widget } }
-
-// The pipeline order, spelled out. Annotated rather than `as const`: a readonly tuple would make
-// zod-openapi give up on merging these envs, and c.var would lose its widget.
-type PipelineMiddleware = [
-  MiddlewareHandler<AppEnv>,
-  MiddlewareHandler<AuthedEnv>,
-  MiddlewareHandler<AppEnv>,
-  MiddlewareHandler<WidgetEnv>,
-  MiddlewareHandler<WidgetEnv>,
-]
-
-const pipelineRequest = {
-  params: WidgetParamsSchema,
-  body: { required: true, content: { 'application/json': { schema: WidgetBodySchema } } },
-} satisfies RouteConfig['request']
-
 const boomRoute = createRoute({
   method: 'get',
   path: '/api/_test/boom',
@@ -61,48 +44,57 @@ const boomRoute = createRoute({
 
 export const createTestRoutes = (deps: TestDeps): OpenAPIHono<AppEnv> => {
   const app = new OpenAPIHono<AppEnv>()
+  const { hooks } = deps
 
-  // Records the stage the moment it starts, then hands over to the real middleware.
-  const withStage =
-    <E extends Env>(stage: PipelineStage, handler: MiddlewareHandler<E>): MiddlewareHandler<E> =>
-    async (c, next) => {
-      deps.hooks.onStage?.(stage)
-      return handler(c, next)
-    }
-
-  const widgetLoader = (c: AppContext): Widget | null => {
-    const id = c.req.param('id')
-    return id === undefined ? null : deps.hooks.findWidget(id)
-  }
-
-  const requireOpenWidget = eligibility<WidgetEnv>((c) => {
-    if (c.var.widget.status === 'locked') throw conflict('widget_locked', 'Widget is locked')
+  // The stages live in the kit now, so the hooks sit in the one thing each stage calls: the
+  // session resolver, the role middleware, the loader, the eligibility check and the controller.
+  const pipeline = createPipeline(async (c) => {
+    hooks.onStage?.('session')
+    return deps.resolveSession(c)
   })
 
-  const pipelineMiddleware: PipelineMiddleware = [
-    validateRequest(pipelineRequest),
-    withStage('session', createRequireSession(deps.resolveSession)),
-    withStage('role', requireRole('owner', 'hr_admin')),
-    withStage('load', load('widget', widgetLoader)),
-    withStage('eligibility', requireOpenWidget),
-  ]
+  const trackedRole = async (c: Context<AppEnv>, next: Next): Promise<void> => {
+    hooks.onStage?.('role')
+    await requireRole('owner', 'hr_admin')(c, next)
+  }
+
+  const findWidget = ({ id }: LoadArgs): Widget | null => {
+    hooks.onStage?.('load')
+    return hooks.findWidget(id)
+  }
+
+  const requireOpenWidget = ({ record }: CheckArgs<Widget>): void => {
+    hooks.onStage?.('eligibility')
+    if (record.status === 'locked') throw conflict('widget_locked', 'Widget is locked')
+  }
+
+  const pipelineRequest = {
+    params: WidgetParamsSchema,
+    body: jsonBody(WidgetBodySchema),
+  } satisfies RouteConfig['request']
 
   const pipelineRoute = createRoute({
     method: 'post',
     path: '/api/_test/pipeline/{id}',
     hide: true,
     request: pipelineRequest,
+    middleware: pipeline({
+      request: pipelineRequest,
+      role: trackedRole,
+      load: { key: 'widget', by: findWidget },
+      eligibility: [requireOpenWidget],
+    }),
     responses: {
-      200: {
-        description: 'The loaded widget echoed back with the submitted name',
-        content: { 'application/json': { schema: WidgetResponseSchema } },
-      },
+      200: jsonResponse(
+        'The loaded widget echoed back with the submitted name',
+        WidgetResponseSchema,
+      ),
+      ...problemResponses(401, 403, 404, 409, 422),
     },
-    middleware: pipelineMiddleware,
   })
 
   app.openapi(pipelineRoute, (c) => {
-    deps.hooks.onStage?.('controller')
+    hooks.onStage?.('controller')
 
     const widget = c.var.widget
     return c.json({ id: widget.id, name: c.req.valid('json').name, status: widget.status }, 200)

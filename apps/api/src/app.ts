@@ -3,7 +3,7 @@ import { swaggerUI } from '@hono/swagger-ui'
 import type { Auth } from './auth/auth.js'
 import { createResolveSession } from './auth/session.js'
 import type { Db, DbKind } from './db/client.js'
-import { employeeQueries, employeeUserQueries } from './db/queries/employees.queries.js'
+import { employeeUserQueries } from './db/queries/employees.queries.js'
 import { organizationQueries } from './db/queries/organization.queries.js'
 import { userQueries } from './db/queries/user.queries.js'
 import type { Clock } from './lib/clock.js'
@@ -13,12 +13,15 @@ import { noSession } from './api/context.js'
 import { accessLogMiddleware } from './api/middleware/logger.js'
 import { onError, onNotFound, validationHook } from './api/middleware/error-boundary.js'
 import { requestIdMiddleware } from './api/middleware/request-id.js'
+import { createEmployeeChangeRoutes } from './api/routes/employee-changes.routes.js'
 import { createEmployeeRoutes } from './api/routes/employees.routes.js'
 import { createHealthRoutes } from './api/routes/health.routes.js'
 import { createMeRoutes } from './api/routes/me.routes.js'
+import { createMembershipRoutes } from './api/routes/memberships.routes.js'
+import { createReferenceRoutes } from './api/routes/reference.routes.js'
 import { canServeSpa, createStaticHandler } from './api/routes/static.js'
 import { createTestRoutes, type PipelineTestHooks } from './api/routes/test.routes.js'
-import { createEmployeeService } from './services/employee.service.js'
+import type { DefineRouteDeps } from './define/wiring.js'
 import { createMeService } from './services/me.service.js'
 
 export type AppDeps = {
@@ -87,13 +90,12 @@ export const createApp = (deps: AppDeps): OpenAPIHono<AppEnv> => {
       }),
     }),
   )
-  app.route(
-    '/',
-    createEmployeeRoutes({
-      resolveSession,
-      employeeService: createEmployeeService({ db: deps.db, employeeQueries }),
-    }),
-  )
+  // The Define API: each factory builds its own service from these shared dependencies.
+  const defineDeps: DefineRouteDeps = { resolveSession, db: deps.db, clock: deps.clock }
+  app.route('/', createReferenceRoutes(defineDeps))
+  app.route('/', createEmployeeRoutes(defineDeps))
+  app.route('/', createEmployeeChangeRoutes(defineDeps))
+  app.route('/', createMembershipRoutes(defineDeps))
   if (deps.enableTestRoutes) app.route('/', createTestRoutesFor(deps, resolveSession))
 
   app.doc31('/api/openapi.json', OPENAPI_CONFIG)

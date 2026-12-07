@@ -1,6 +1,7 @@
-import { and, asc, count, eq } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, or } from 'drizzle-orm'
 import { categories, type Category, type NewCategory } from '../schema/index.js'
 import type { Executor } from '../types.js'
+import { keysetAfter, likePattern } from './helpers.js'
 
 export const insertCategory = async (
   ex: Executor,
@@ -57,10 +58,53 @@ export const countCategories = async (ex: Executor, companyId: string): Promise<
   return rows[0]?.value ?? 0
 }
 
+/** One page request: the keyword, the sort column, the keyset position and the page size. */
+export type CategoryListSpec = {
+  query: string | undefined
+  sortBy: 'key' | 'name'
+  sortOrder: 'asc' | 'desc'
+  cursor: { value: string | number | null; id: string } | undefined
+  limit: number
+}
+
+/**
+ * Rows after the cursor in (sort column, id) order, searching key and name. Categories are never
+ * archived, so every row of the company is offered; the caller asks for `limit + 1`.
+ */
+export const listCategoriesPage = async (
+  ex: Executor,
+  companyId: string,
+  spec: CategoryListSpec,
+): Promise<Category[]> => {
+  const sort = spec.sortBy === 'key' ? categories.key : categories.name
+
+  return ex
+    .select()
+    .from(categories)
+    .where(
+      and(
+        eq(categories.companyId, companyId),
+        spec.query === undefined
+          ? undefined
+          : or(
+              ilike(categories.key, likePattern(spec.query)),
+              ilike(categories.name, likePattern(spec.query)),
+            ),
+        keysetAfter(sort, categories.id, spec.sortOrder, spec.cursor),
+      ),
+    )
+    .orderBy(
+      spec.sortOrder === 'asc' ? asc(sort) : desc(sort),
+      spec.sortOrder === 'asc' ? asc(categories.id) : desc(categories.id),
+    )
+    .limit(spec.limit)
+}
+
 export const categoryQueries = {
   insertCategory,
   getCategoryById,
   getCategoryByKey,
   listCategories,
   countCategories,
+  listCategoriesPage,
 }

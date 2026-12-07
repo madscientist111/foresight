@@ -1,6 +1,7 @@
-import { and, asc, count, eq, isNull } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, isNull } from 'drizzle-orm'
 import { groups, type Group, type NewGroup } from '../schema/index.js'
 import type { Executor } from '../types.js'
+import { keysetAfter, likePattern, touch } from './helpers.js'
 
 export const insertGroup = async (
   ex: Executor,
@@ -44,4 +45,61 @@ export const countGroups = async (ex: Executor, companyId: string): Promise<numb
   return rows[0]?.value ?? 0
 }
 
-export const groupQueries = { insertGroup, getGroupById, listLiveGroups, countGroups }
+/** One page request: the keyword, the archived filter, the keyset position and the page size. */
+export type GroupListSpec = {
+  query: string | undefined
+  includeArchived: boolean
+  sortOrder: 'asc' | 'desc'
+  cursor: { value: string | number | null; id: string } | undefined
+  limit: number
+}
+
+/** Rows after the cursor in (name, id) order; the caller asks for `limit + 1` to see if more exist. */
+export const listGroupsPage = async (
+  ex: Executor,
+  companyId: string,
+  spec: GroupListSpec,
+): Promise<Group[]> =>
+  ex
+    .select()
+    .from(groups)
+    .where(
+      and(
+        eq(groups.companyId, companyId),
+        spec.includeArchived ? undefined : isNull(groups.archivedAt),
+        spec.query === undefined ? undefined : ilike(groups.name, likePattern(spec.query)),
+        keysetAfter(groups.name, groups.id, spec.sortOrder, spec.cursor),
+      ),
+    )
+    .orderBy(
+      spec.sortOrder === 'asc' ? asc(groups.name) : desc(groups.name),
+      spec.sortOrder === 'asc' ? asc(groups.id) : desc(groups.id),
+    )
+    .limit(spec.limit)
+
+/**
+ * Sets `archived_at` on a live row. An already archived row (or another company's) matches nothing,
+ * so a repeated archive writes no second event and no second timestamp.
+ */
+export const archiveGroup = async (
+  ex: Executor,
+  companyId: string,
+  id: string,
+  now: Date,
+): Promise<Group | undefined> => {
+  const rows = await ex
+    .update(groups)
+    .set(touch({ archivedAt: now }, now))
+    .where(and(eq(groups.companyId, companyId), eq(groups.id, id), isNull(groups.archivedAt)))
+    .returning()
+  return rows[0]
+}
+
+export const groupQueries = {
+  insertGroup,
+  getGroupById,
+  listLiveGroups,
+  countGroups,
+  listGroupsPage,
+  archiveGroup,
+}

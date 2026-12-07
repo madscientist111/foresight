@@ -87,7 +87,7 @@ packages/contracts  zod schemas and inferred types shared by API and web
 ## Decisions
 
 1. **Everything the API serves lives under `/api`.** The LLD's `/employees` is `/api/employees`, better-auth will sit at `/api/auth/*`, health is `GET /api/health`, OpenAPI JSON is `/api/openapi.json`, Swagger UI is `/api/docs`. Any other GET serves the built SPA from `apps/web/dist` with an `index.html` fallback, so SPA routes such as `/employees` never collide with API paths. When `apps/web/dist` is missing (tests), non-API paths get the Problem Details 404.
-2. **Validation runs first.** `@hono/zod-openapi` runs a route's `middleware` before its own validators. Each route therefore lists `validateRequest(request)` as its first middleware, then `requireSession`, `requireRole`, `load`, `eligibility`, and the controller. The library's validators re-run afterwards on the cached body; that costs little and keeps `c.req.valid()` typed. The middleware list is annotated with an explicit tuple type (see `PipelineMiddleware` in `src/api/routes/test.routes.ts`): with `as const` the readonly tuple stops zod-openapi from merging the middleware envs, and `c.var.<loaded record>` loses its type.
+2. **Validation runs first.** `@hono/zod-openapi` runs a route's `middleware` before its own validators, so validation is the first pipeline stage: `validateRequest(request)`, then `requireSession`, the role check, `load`, `eligibility`, and the controller. The library's validators re-run afterwards on the cached body; that costs little and keeps `c.req.valid()` typed. Routes build this with the route kit (`src/api/route-kit.ts`): `createPipeline(resolveSession)` returns `pipeline({ request, role, load, eligibility })`, ONE middleware that runs the stages in that fixed order. zod-openapi types a handler from a single middleware's env as is, so `c.var.<loaded record>` is typed in the controller with no tuple type and no cast in route files (the few widenings live in the kit). `problemResponses(...)`, `jsonBody`, `jsonResponse`, `companyIdOf`, `actorOf` and `validBody` are the other kit helpers.
 3. **Strict request schemas.** Every request schema is `z.strictObject` (or `.strict()`), so unknown fields are refused with 422 `validation_error`.
 4. **Problem Details.** One error boundary (`app.onError` + `app.notFound`) maps everything to `application/problem+json`: `{ type: 'https://errors.foresight.dev/<code>', title, status, detail?, code, errors?, requestId }`. Validation -> 422 `validation_error` with `errors: [{ path, message }]` where `path` starts with `body.`, `params.` or `query.`; malformed JSON -> 400 `invalid_json`; unknown route -> 404 `not_found`; anything unexpected -> 500 `internal_error` with no detail (the full error is logged with the request ID).
 5. **Contracts are consumed as source in dev, as build output at runtime.** `packages/contracts` exports a custom `@foresight/source` condition pointing at `src/index.ts`; `apps/api` typecheck, vitest and Vite resolve it, so no build is needed to typecheck or test. The API's production build (`tsconfig.build.json`) does not use the condition and resolves `dist/`, which `pnpm build` produces first. Contracts use plain `zod` (not `@hono/zod-openapi`) to keep the web bundle small.
@@ -262,7 +262,7 @@ Seed users (password `foresight-demo` for all):
 | `hr@globex.test`  | Gil Bates    | Globex, hr_admin                  | none            |
 | `multi@acme.test` | Morgan Lee   | Acme hr_admin and Globex hr_admin | none            |
 
-Routes so far: `GET /api/me` (any member) returns the user, the active company, the role and the caller's `employeeId` in that company; `GET /api/employees/{id}` (HR only) returns `{ id, fullName, email }` (Step 5 extends it).
+Routes so far: `GET /api/me` (any member) returns the user, the active company, the role and the caller's `employeeId` in that company; `GET /api/employees/{id}` (HR only) returns `{ id, fullName, email }` (Step 5 extends it, see "Define API").
 
 ## Recompute (step 6)
 
@@ -296,3 +296,38 @@ Every response carries `X-Request-Id` (taken from the incoming header when it ma
 curl -si -H 'X-Request-Id: demo-42' localhost:8787/api/health | grep -i x-request-id
 npm start 2>&1 | grep '"requestId":"demo-42"'
 ```
+
+## Define API (step 5, part A)
+
+Reference data, employees, groups and memberships, all under `/api`, HR only (`owner`, `hr_admin`). Code: routes in `src/api/routes/` (`reference`, `employees`, `employee-changes`, `memberships`), services and pure helpers in `src/define/`, request and response schemas in `packages/contracts` (one file per resource, strict objects). Each route factory takes `DefineRouteDeps` (`src/define/wiring.ts`) and builds its service from explicit dependencies.
+
+### The write envelope
+
+Every write is: the input rows + one `events` row + the recompute job(s), in ONE transaction (`recordChange` in `src/define/record-change.ts`), wrapped in `withDbErrors` because the exclusion constraints are deferred and fire at COMMIT. Input rows are never updated or deleted: a change supersedes the old rows (`superseded_at`) and inserts new ones (`spliceRange` in `src/define/splice.ts` keeps the days outside the new range as head and tail rows), so `knownAt` reads stay exact. Reference data is updated in place only to archive it.
+
+Jobs go through `enqueueJob` (`recompute_jobs.queries.ts`): `INSERT ... ON CONFLICT (company_id, scope_key) WHERE status = 'queued' DO UPDATE` keeps one queued job per scope and widens its `scope.from` to the least of the two. Scopes: `{ type: 'employees', ids: [id], from }` key `emp:<id>`; `{ type: 'rule', ruleId, from }` key `rule:<id>`; `{ type: 'cat', categoryId, from }` key `cat:<id>`. `from = jobFrom([changedFrom(old, new)], today)`: the earliest date the old and new rows differ, never later than today. Employee version writes and offboarding also queue `emp:<managerId>` for every manager on the old and new rows. Reference-data writes create an event and no job.
+
+### Previews and the fingerprint
+
+Previews return a `fingerprint`; the matching write sends it back and gets 409 `stale_preview` when it no longer matches. `fingerprint = sha256(canonicalJson(body without fingerprint and expectedVersion) + '\n' + sorted lines "table|id|recordedAt|supersededAt")` (`src/define/fingerprint.ts`; canonical JSON = keys sorted recursively, no whitespace). Rows read: for a new hire (`POST /employees/preview`), every current rule version and category default, and the signed body is `{ attributes, validFrom }` with `hireDate` filled in; for a version change or offboarding, the employee's current versions, memberships and overrides. The write recomputes it inside its transaction.
+
+### Error codes
+
+| Status | Code                | When                                                                               |
+| ------ | ------------------- | ---------------------------------------------------------------------------------- |
+| 409    | `duplicate`         | a live name, category key or employee email already exists (unique index)          |
+| 409    | `overlap`           | a dated row overlaps a current one (exclusion constraint)                          |
+| 409    | `override_conflict` | an override exclusion constraint (part B)                                          |
+| 409    | `version_conflict`  | `rule_versions (rule_id, version)` unique (part B)                                 |
+| 409    | `stale_preview`     | the fingerprint no longer matches                                                  |
+| 409    | `policy_in_use`     | archiving a policy a live rule version, pin or default still uses                  |
+| 422    | `validation_error`  | schema failure, or a version write with no covering version and missing attributes |
+| 422    | `unknown_reference` | an id in the body is not in the caller's company (or a foreign key fails)          |
+| 422    | `invalid_range`     | `validTo` not after `validFrom`                                                    |
+| 422    | `manager_cycle`     | an employee would manage themself, directly or up the chain on `validFrom`         |
+| 422    | `not_employed`      | offboarding on a `lastDay` no version covers                                       |
+| 422    | `group_archived`    | adding a member to an archived group                                               |
+
+### List conventions
+
+Top-level lists (`/departments`, `/work-locations`, `/groups`, `/categories`, `/policies`, `/employees`) take `query` (case-insensitive substring search over named fields), named filters, `sortBy`, `sortOrder` (`asc` | `desc`), `cursor` and `limit` (1..500, default 50); unknown parameters are refused (`listQuerySchema` in `packages/contracts/src/list.ts`). Pagination is keyset on (sort value, id): the cursor is base64url JSON of `[sortValue, id]` (`src/api/list.ts`), the response is `{ items, nextCursor }`. Sub-resource lists (`/employees/{id}/versions`, `/groups/{id}/members`) return `{ items }` with every row.

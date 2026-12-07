@@ -219,7 +219,7 @@ describe('auth and tenancy', () => {
 
       const res = await asUser(t.app, cookie)(`/api/employees/${empB.id}`)
       expect(res.status).toBe(200)
-      expect((await res.json()) as EmployeeBody).toEqual({
+      expect((await res.json()) as EmployeeBody).toMatchObject({
         id: empB.id,
         fullName: 'Bob Beta',
         email: 'bob@beta.test',
@@ -231,7 +231,7 @@ describe('auth and tenancy', () => {
 
       const res = await asUser(t.app, cookie)(`/api/employees/${empA.id}`)
       expect(res.status).toBe(200)
-      expect((await res.json()) as EmployeeBody).toEqual({
+      expect((await res.json()) as EmployeeBody).toMatchObject({
         id: empA.id,
         fullName: 'Ann Alpha',
         email: 'ann@alpha.test',

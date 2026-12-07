@@ -68,12 +68,48 @@ export const supersedeEmployeeVersions = async (
   return rows.length
 }
 
-export const employeeVersionQueries = {
-  insertEmployeeVersion,
-  getEmployeeVersionById,
-  listCurrentVersionsForEmployee,
-  supersedeEmployeeVersions,
+export type EmployeeVersionsOptions = {
+  knownAt?: Date
+  includeSuperseded?: boolean
 }
+
+// `knownAt` asks for the rows the system believed at that instant: recorded by then and not yet
+// replaced. Without it, the current rows are the answer unless replaced ones were asked for.
+const believedAt = (opts: EmployeeVersionsOptions): SQL | undefined => {
+  const knownAt = opts.knownAt
+
+  if (knownAt !== undefined) {
+    return and(
+      lte(employeeVersions.recordedAt, knownAt),
+      or(isNull(employeeVersions.supersededAt), gt(employeeVersions.supersededAt, knownAt)),
+    )
+  }
+
+  return opts.includeSuperseded === true ? undefined : isNull(employeeVersions.supersededAt)
+}
+
+/** Every version of one employee, oldest first, with the rows recorded at the same time in id order. */
+export const listVersionsForEmployee = async (
+  ex: Executor,
+  companyId: string,
+  employeeId: string,
+  opts: EmployeeVersionsOptions = {},
+): Promise<EmployeeVersion[]> =>
+  ex
+    .select()
+    .from(employeeVersions)
+    .where(
+      and(
+        eq(employeeVersions.companyId, companyId),
+        eq(employeeVersions.employeeId, employeeId),
+        believedAt(opts),
+      ),
+    )
+    .orderBy(
+      asc(employeeVersions.validFrom),
+      asc(employeeVersions.recordedAt),
+      asc(employeeVersions.id),
+    )
 
 export type ReportRange = {
   managerId: string
@@ -144,6 +180,15 @@ export const listCurrentReportRangesForManagers = async (
   return rows.flatMap((row) =>
     row.managerId === null ? [] : [{ ...row, managerId: row.managerId }],
   )
+}
+
+export const employeeVersionQueries = {
+  insertEmployeeVersion,
+  getEmployeeVersionById,
+  listCurrentVersionsForEmployee,
+  listCurrentVersionsForEmployees,
+  listVersionsForEmployee,
+  supersedeEmployeeVersions,
 }
 
 // ---------------------------------------------------------------------------------------------
