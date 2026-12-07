@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createAuth } from '../../src/auth/auth.js'
 import type { DbHandle } from '../../src/db/client.js'
 import { getCategoryByKey } from '../../src/db/queries/categories.queries.js'
 import { getEmployeeByEmail, listEmployees } from '../../src/db/queries/employees.queries.js'
@@ -14,6 +15,7 @@ import { createPinnedClock } from '../../src/lib/clock.js'
 import { createSilentLogger } from '../../src/lib/logger.js'
 import { resolve } from '../../src/resolver/resolve.js'
 import type { CategoryDecision } from '../../src/resolver/types.js'
+import { TEST_AUTH_SECRET, TEST_BASE_URL } from '../helpers/app.js'
 import { createTestDb } from '../helpers/db.js'
 
 const derive = createDerive({ queries: deriveQueries })
@@ -39,6 +41,7 @@ describe('the seeded demo resolves to the documented decisions', () => {
       db: handle.db,
       clock: createPinnedClock('2026-12-06'),
       logger: createSilentLogger(),
+      auth: createAuth({ db: handle.db, secret: TEST_AUTH_SECRET, baseURL: TEST_BASE_URL }),
     })
 
     categoryIds = new Map()
