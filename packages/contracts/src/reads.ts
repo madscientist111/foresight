@@ -36,6 +36,9 @@ export const PoliciesOnDateSchema = z.strictObject({
   employed: z.boolean(),
   computed: ComputedSchema,
   categories: z.array(CategoryViewSchema),
+  // every policy id named anywhere in `categories` (held, picked, candidates, blocked) -> name,
+  // archived policies included; rule names already travel on each candidate as `ruleName`
+  policyNames: z.record(z.string(), z.string()),
 })
 
 // GET /employees/{id}/policies, GET /me/policies, GET /reports/attention: ?date= (default today)

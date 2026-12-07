@@ -227,6 +227,27 @@ const storedViews = (
 }
 
 /**
+ * The name of every policy id a set of views mentions — held, picked, candidates and blocks — so a
+ * reader who cannot list policies (an employee) can still print "Removed by HR: Figma". Keys are in
+ * code-unit order so the same views always serialise to the same body.
+ */
+export const policyNamesIn = (
+  views: readonly CategoryView[],
+  policyNames: ReadonlyMap<string, string>,
+): Record<string, string> => {
+  const ids = views.flatMap((view) => [
+    ...view.policies.map((policy) => policy.policyId),
+    ...view.reason.policies.map((policy) => policy.policyId),
+    ...view.reason.candidates.map((candidate) => candidate.policyId),
+    ...view.reason.blocked,
+  ])
+
+  return Object.fromEntries(
+    [...new Set(ids)].toSorted(compareStrings).map((id) => [id, nameOf(policyNames, id)]),
+  )
+}
+
+/**
  * One employee's policies on one date. Up to today the stored rows are the answer Recompute wrote;
  * after today nothing is stored yet, so the pure Resolver answers instead.
  */
@@ -245,7 +266,7 @@ export const buildPoliciesOnDate = (args: {
   const input = buildInput(ctx, timeline, date)
 
   if (input.employee === null) {
-    return { date, employeeId, employed: false, computed, categories: [] }
+    return { date, employeeId, employed: false, computed, categories: [], policyNames: {} }
   }
 
   const categories = selectedCategories(catalogue, categoryIds)
@@ -254,7 +275,14 @@ export const buildPoliciesOnDate = (args: {
       ? resolvedViews(categories, input, catalogue.policyNames)
       : storedViews(categories, stored, input, catalogue.policyNames)
 
-  return { date, employeeId, employed: true, computed, categories: views }
+  return {
+    date,
+    employeeId,
+    employed: true,
+    computed,
+    categories: views,
+    policyNames: policyNamesIn(views, catalogue.policyNames),
+  }
 }
 
 const categoryRanks = (ctx: CompanyContext): Map<string, number> =>

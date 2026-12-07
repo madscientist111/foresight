@@ -309,17 +309,11 @@ export const createPoliciesReadService = (deps: PoliciesReadDeps) => {
       ...category.reason.policies.flatMap((policy) => policy.ruleVersionIds),
       ...category.reason.candidates.map((candidate) => candidate.ruleVersionId),
     ])
-    const [ruleVersions, companyPolicies] = await Promise.all([
-      queries.ruleVersion.listRuleVersionsWithNamesByIds(db, companyId, ruleVersionIds),
-      queries.policy.listPoliciesForCompany(db, companyId),
-    ])
-    const names = policyNamesOf(companyPolicies)
-    const namedPolicyIds = distinct([
-      ...category.policies.map((policy) => policy.policyId),
-      ...category.reason.policies.map((policy) => policy.policyId),
-      ...category.reason.candidates.map((candidate) => candidate.policyId),
-      ...category.reason.blocked,
-    ])
+    const ruleVersions = await queries.ruleVersion.listRuleVersionsWithNamesByIds(
+      db,
+      companyId,
+      ruleVersionIds,
+    )
 
     return {
       date,
@@ -334,7 +328,8 @@ export const createPoliciesReadService = (deps: PoliciesReadDeps) => {
           version: row.version,
         }))
         .toSorted((a, b) => compareStrings(a.ruleId, b.ruleId) || a.version - b.version),
-      policyNames: Object.fromEntries(namedPolicyIds.map((id) => [id, nameOf(names, id)])),
+      // the answer was built for this one category, so its names are exactly the category's
+      policyNames: policies.policyNames,
     }
   }
 
