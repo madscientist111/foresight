@@ -181,3 +181,14 @@ export const policyQueries = {
   archivePolicy,
   isPolicyInUse,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Read and audit queries (Step 7). They only read.
+// ---------------------------------------------------------------------------------------------
+
+/** Every policy of the company, archived ones too: the read API names policies by id. */
+export const listPoliciesForCompany = async (ex: Executor, companyId: string): Promise<Policy[]> =>
+  ex.select().from(policies).where(eq(policies.companyId, companyId)).orderBy(asc(policies.id))
+
+/** The Step 7 read queries, grouped so a service can take them as one dependency. */
+export const readPolicyQueries = { listPoliciesForCompany }
