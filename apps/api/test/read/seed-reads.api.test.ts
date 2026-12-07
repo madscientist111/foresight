@@ -72,6 +72,19 @@ const policiesBySource = (view: PoliciesOnDate): CategoryPolicies[] =>
     policies: category.policies.map((policy) => `${policy.policyId}/${policy.source}`).toSorted(),
   }))
 
+/** Every policy id a view mentions: held, picked, candidates and blocks; sorted and distinct. */
+const policyIdsIn = (view: PoliciesOnDate): string[] =>
+  [
+    ...new Set(
+      view.categories.flatMap((category) => [
+        ...category.policies.map((policy) => policy.policyId),
+        ...category.reason.policies.map((policy) => policy.policyId),
+        ...category.reason.candidates.map((candidate) => candidate.policyId),
+        ...category.reason.blocked,
+      ]),
+    ),
+  ].toSorted()
+
 const asLines = (entries: CategoryPolicies[]): string[] =>
   entries.map((entry) => `${entry.categoryId}:${entry.policies.join(',')}`).toSorted()
 
@@ -90,6 +103,7 @@ describe('read API on the seed', () => {
 
   let asHr: Caller
   let asPriya: Caller
+  let asSam: Caller
 
   let payCategory: Category
   let holidayCategory: Category
@@ -103,6 +117,7 @@ describe('read API on the seed', () => {
   let maya: Employee
   let lukas: Employee
   let tom: Employee
+  let omar: Employee
 
   let stalePinId: string
   let failedJobId: string
@@ -146,6 +161,7 @@ describe('read API on the seed', () => {
     maya = await employeeByEmail('maya@acme.test')
     lukas = await employeeByEmail('lukas@acme.test')
     tom = await employeeByEmail('tom@acme.test')
+    omar = await employeeByEmail('omar@acme.test')
 
     // Before the drain: a pin the "UK holidays" rule already gives Maya, so the attention report
     // must call it stale. Recorded first so the start-up recompute stores it.
@@ -171,6 +187,7 @@ describe('read API on the seed', () => {
 
     asHr = asUser(t.app, await signIn(t.app, 'hr@acme.test', SEED_PASSWORD))
     asPriya = asUser(t.app, await signIn(t.app, 'priya@acme.test', SEED_PASSWORD))
+    asSam = asUser(t.app, await signIn(t.app, 'sam@acme.test', SEED_PASSWORD))
 
     baseline = {
       assignments: (await listAssignmentsForCompany(t.db, SEED_COMPANY_ID)).length,
@@ -383,6 +400,57 @@ describe('read API on the seed', () => {
       stalePins: report.stalePins.length,
       failedJobs: report.failedJobs.length,
     })
+  })
+
+  it("attention: Omar's pin is not stale, the rules alone would give him Bi-weekly", async () => {
+    const report = await bodyOf<AttentionReport>(await asHr('/api/reports/attention'))
+    expect(report.stalePins.filter((pin) => pin.employeeId === omar.id)).toEqual([])
+
+    const view = await bodyOf<PoliciesOnDate>(await asHr(`/api/employees/${omar.id}/policies`))
+    const pay = categoryIn(view, 'pay_schedule')
+    expect(pay.outcome).toBe('pinned')
+    // Same specificity; US bi-weekly has priority 10 and Contractor monthly none, so it ranks first.
+    expect(
+      pay.reason.candidates.map(
+        (candidate) => `${candidate.ruleName}:${view.policyNames[candidate.policyId]}`,
+      ),
+    ).toEqual(['US bi-weekly:Bi-weekly', 'Contractor monthly:Monthly'])
+  })
+
+  it("policyNames: Sam's own page names the policy HR removed from him", async () => {
+    const res = await asSam('/api/me/policies')
+    expect(res.status).toBe(200)
+    const mine = await bodyOf<PoliciesOnDate>(res)
+    expect(mine.employeeId).toBe(sam.id)
+
+    const apps = categoryIn(mine, 'app_access')
+    expect(apps.reason.blocked.map((id) => mine.policyNames[id])).toEqual(['Figma'])
+    expect(Object.keys(mine.policyNames).toSorted()).toEqual(policyIdsIn(mine))
+  })
+
+  it('policyNames: every resolve item names each policy id it mentions, stored and resolved', async () => {
+    for (const date of [TODAY, '2027-01-01']) {
+      const res = await asHr('/api/resolve', postJson({ date, employeeIds: [sam.id, omar.id] }))
+      expect(res.status).toBe(200)
+      const page = await bodyOf<{ items: PoliciesOnDate[] }>(res)
+      expect(page.items).toHaveLength(2)
+
+      for (const item of page.items) {
+        expect(Object.keys(item.policyNames).toSorted()).toEqual(policyIdsIn(item))
+        expect(Object.values(item.policyNames).every((name) => name.length > 0)).toBe(true)
+      }
+      const samItem = page.items.find((item) => item.employeeId === sam.id)
+      const blocked = samItem ? categoryIn(samItem, 'app_access').reason.blocked : []
+      expect(blocked.map((id) => samItem?.policyNames[id])).toEqual(['Figma'])
+    }
+
+    const offRes = await asHr(
+      '/api/resolve',
+      postJson({ date: '2027-01-01', employeeIds: [tom.id] }),
+    )
+    const [off] = (await bodyOf<{ items: PoliciesOnDate[] }>(offRes)).items
+    expect(off?.employed).toBe(false)
+    expect(off?.policyNames).toEqual({})
   })
 
   const deniedRoutes: DeniedRoute[] = [
