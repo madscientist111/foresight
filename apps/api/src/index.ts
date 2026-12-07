@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { createDb } from './db/client.js'
 import { runMigrations } from './db/migrate.js'
 import { seed } from './db/seed.js'
+import { SEED_COMPANY_NAME } from './db/seed-data.js'
 import { clockFromEnv } from './lib/clock.js'
 import { createLogger } from './lib/logger.js'
 
@@ -38,7 +39,14 @@ const startServer = async (): Promise<void> => {
     pgliteDataDir: process.env.PGLITE_DATA_DIR,
   })
   await runMigrations(handle)
-  await seed({ db: handle.db, clock, logger })
+  const seedResult = await seed({ db: handle.db, clock, logger })
+  const seedCounts = seedResult.counts
+  console.log(
+    `Seed: ${SEED_COMPANY_NAME} ${seedResult.created ? 'created' : 'already present'} ` +
+      `(${seedCounts.departments} departments, ${seedCounts.workLocations} locations, ${seedCounts.groups} groups, ` +
+      `${seedCounts.categories} categories, ${seedCounts.policies} policies, ${seedCounts.rules} rules, ` +
+      `${seedCounts.employees} employees, ${seedCounts.overrides} overrides)`,
+  )
 
   const app = createApp({
     db: handle.db,

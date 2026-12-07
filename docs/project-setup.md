@@ -92,7 +92,7 @@ packages/contracts  zod schemas and inferred types shared by API and web
 4. **Problem Details.** One error boundary (`app.onError` + `app.notFound`) maps everything to `application/problem+json`: `{ type: 'https://errors.foresight.dev/<code>', title, status, detail?, code, errors?, requestId }`. Validation -> 422 `validation_error` with `errors: [{ path, message }]` where `path` starts with `body.`, `params.` or `query.`; malformed JSON -> 400 `invalid_json`; unknown route -> 404 `not_found`; anything unexpected -> 500 `internal_error` with no detail (the full error is logged with the request ID).
 5. **Contracts are consumed as source in dev, as build output at runtime.** `packages/contracts` exports a custom `@foresight/source` condition pointing at `src/index.ts`; `apps/api` typecheck, vitest and Vite resolve it, so no build is needed to typecheck or test. The API's production build (`tsconfig.build.json`) does not use the condition and resolves `dist/`, which `pnpm build` produces first. Contracts use plain `zod` (not `@hono/zod-openapi`) to keep the web bundle small.
 6. **PGlite is in memory by default** and loads `btree_gist` (PGlite 0.6.1 ignores the options when the data-dir argument is an explicit `undefined`, so the in-memory case uses the options-only constructor); startup checks `pg_extension` after migrating and fails fast if `btree_gist` is missing.
-7. **One Drizzle handle type** (`Db` in `src/db/client.ts`) for both drivers; query modules depend only on `Db`.
+7. **One Drizzle handle type** (`Db` in `src/db/client.ts`) for both drivers; query modules take an `Executor` (`src/db/types.ts`: the handle or an open transaction), never a driver type.
 8. **Pinned clock.** "Today" is a dependency (`Clock`); it defaults to 2026-12-06 so the demo and tests are reproducible. No `new Date()` for business dates outside `src/lib/clock.ts`.
 9. **UUIDv7** comes from the `uuid` package's `v7`, which keeps a sequence so ids made in the same millisecond still sort ascending (tested over 10,000 ids).
 10. **oxlint is pinned to 1.94.0.** oxlint 1.95.0 and later ship a native binary that needs AVX2 and crashes with SIGILL on CPUs without it (the development machine is one). Revisit when upgrading hardware or when oxlint ships a baseline x86-64 build.
@@ -107,6 +107,122 @@ DATABASE_URL=postgres://foresight:foresight@localhost:5433/foresight pnpm --filt
 curl -s localhost:8787/api/health           # {"status":"ok","today":"2026-12-06","db":"postgres"}
 docker compose down                         # add -v to drop the data volume
 ```
+
+To run the database tests against real Postgres instead of PGlite, set `TEST_DATABASE_URL`. Each test file then creates its own throwaway database on that server (`foresight_test_<id>`), migrates it, and drops it when the file finishes:
+
+```sh
+docker compose -p foresight-step2 up -d --wait
+cd apps/api
+TEST_DATABASE_URL=postgres://foresight:foresight@localhost:5433/foresight \
+  npx vitest run test/db-schema.test.ts test/db-constraints.test.ts test/db-scoping.test.ts
+docker compose -p foresight-step2 down
+```
+
+## Database (step 2)
+
+### Migrations
+
+| File                   | Made with                                          | Contents                                                                   |
+| ---------------------- | -------------------------------------------------- | -------------------------------------------------------------------------- |
+| `0000_extensions.sql`  | `drizzle-kit generate --custom --name=extensions`  | `btree_gist`                                                               |
+| `0001_tables.sql`      | `drizzle-kit generate --name=tables`               | enums, 20 tables, foreign keys, indexes, partial indexes, unique and CHECK |
+| `0002_constraints.sql` | `drizzle-kit generate --custom --name=constraints` | the 8 exclusion constraints (hand-written SQL in the generated file)       |
+
+Workflow: change `apps/api/src/db/schema/*.ts`, then `pnpm --filter @foresight/api exec drizzle-kit generate --name=<what>`; anything Drizzle cannot express goes in a new `--custom` migration. Migrations are applied by `runMigrations` at start-up and in every test database. Never `drizzle-kit push`.
+
+Schema files: `schema/enums.ts`, `reference.ts` (departments, work_locations, groups, categories, policies, category_defaults), `inputs.ts` (employees, employee_versions, group_memberships, rules, rule_versions, rule_version_policies, rule_condition_groups, rule_conditions, overrides), `outputs.ts` (policy_assignments, assignment_changes), `system.ts` (recompute_jobs, events, nightly_runs). IDs are `uuid` with no default (the app passes UUIDv7); `assignment_changes.seq` is an identity. `company_id`, `user_id`, `created_by`, `recorded_by` and `actor_id` are `text` with no foreign key until the better-auth tables arrive in step 4.
+
+### Constraint names (the API maps these to typed errors)
+
+| Name                                                                                                                    | Kind                   | Rule                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------- | ---------------------- | -------------------------------------------------------------------- |
+| `category_defaults_no_overlap`                                                                                          | EXCLUDE, deferred      | one current default per category per day                             |
+| `employee_versions_no_overlap`                                                                                          | EXCLUDE, deferred      | one current version per employee per day                             |
+| `group_memberships_no_overlap`                                                                                          | EXCLUDE, deferred      | one current membership per (group, employee) per day                 |
+| `rule_versions_no_overlap`                                                                                              | EXCLUDE, deferred      | one current version per rule per day                                 |
+| `overrides_no_overlap_per_policy`                                                                                       | EXCLUDE, deferred      | one current override per (employee, policy) per day (no pin + block) |
+| `overrides_one_pin_per_category`                                                                                        | EXCLUDE, deferred      | one current pin per (employee, `one` category) per day               |
+| `policy_assignments_one_per_category`                                                                                   | EXCLUDE, deferred      | one assignment per (employee, `one` category) per day                |
+| `policy_assignments_no_overlap_per_policy`                                                                              | EXCLUDE, deferred      | one assignment per (employee, policy) per day                        |
+| `<table>_valid_range_ck`                                                                                                | CHECK (23514)          | `valid_to is null or valid_to > valid_from` on every dated table     |
+| `overrides_block_not_single_ck`                                                                                         | CHECK                  | no block in a `one` category                                         |
+| `departments_live_name_uq`, `work_locations_live_name_uq`, `groups_live_name_uq`, `policies_live_name_uq`               | partial UNIQUE (23505) | names unique among non-archived rows                                 |
+| `employees_company_email_uq`, `employees_company_user_uq`, `categories_company_key_uq`, `rule_versions_rule_version_uq` | UNIQUE                 |                                                                      |
+| `recompute_jobs_queued_scope_uq`                                                                                        | partial UNIQUE         | one queued job per `scope_key`                                       |
+
+Exclusion constraints (SQLSTATE `23P01`) use `daterange(valid_from, valid_to)` with `[)` bounds, apply only to rows with `superseded_at is null` (the input tables), and are `DEFERRABLE INITIALLY DEFERRED`: a correction may insert the new row and supersede the old one in either order inside one transaction; the check runs at commit.
+
+### Query modules and transactions
+
+`src/db/queries/<table>.queries.ts`, one per table. Every function takes `(ex: Executor, companyId, ...)`; `Executor` (`src/db/types.ts`) is the Drizzle handle or an open transaction on either driver. Each file exports a grouping object (`employeeVersionQueries`, ...) for services to receive as a dependency. Updates go through `touch(values, now)` so `updated_at` is always set; `supersede<Table>(ex, companyId, ids, now)` sets `superseded_at` and `updated_at`. `inTransaction(db, fn)` (`src/db/tx.ts`) runs `fn` in one transaction.
+
+### Fixtures
+
+`test/fixtures/index.ts` exports `createFixtures(db, { now? })`, a thin wrapper over `createBuilders` (`src/db/builders.ts`, also used by the seed). It writes inputs only, through the query modules, and returns ids:
+
+```ts
+const fx = createFixtures(db)
+const co = await fx.company({ timezone: 'America/Los_Angeles' }) // { companyId, timezone }; no row until step 4
+const eng = await fx.department(co, 'Engineering') // id
+const pay = await fx.category(co, { key: 'pay_schedule', cardinality: 'one' }) // { id, key, cardinality }
+const monthly = await fx.policy(co, pay, 'Monthly') // { id, categoryId, single }
+await fx.categoryDefault(co, pay, monthly, { validFrom: '2020-01-01' })
+const { ruleId } = await fx.rule(co, {
+  name: 'US bi-weekly',
+  validFrom: '2020-01-01',
+  priority: 10,
+  policies: [biWeekly],
+  include: [[['country', 'is', 'US']]],
+  exclude: [],
+})
+await fx.ruleVersion(co, ruleId, {
+  version: 2,
+  validFrom: '2024-01-01',
+  priority: 5,
+  policies: [biWeekly],
+  include: [[['country', 'is', 'US']]],
+})
+const priya = await fx.employee(co, {
+  fullName: 'Priya Sharma',
+  versions: [
+    { validFrom: '2023-03-01', departmentId: sales },
+    { validFrom: '2024-06-01', departmentId: eng },
+  ],
+}) // { id, versionIds }
+await fx.override(co, {
+  employeeId: priya.id,
+  policyId: monthly.id,
+  kind: 'pin',
+  validFrom: '2025-01-01',
+  reason: '...',
+})
+await fx.membership(co, { groupId, employeeId: priya.id, validFrom: '2024-12-07' })
+```
+
+Employee defaults: full_time, salaried, US/CA, level 50, ic, office, no location, no manager, `hireDate` = first `validFrom`, department `General` (created once per company). A later version inherits every attribute it omits; a version without `validTo` ends where the next one starts. `include: [[]]` is one empty include group (matches everyone). For raw single rows (constraint tests) use `test/helpers/rows.ts`.
+
+### Seed
+
+`seed()` (`src/db/seed.ts`, data in `src/db/seed-data.ts`) runs on every start. It creates the demo company under the fixed id `SEED_COMPANY_ID` in one transaction and does nothing when that company's `pay_schedule` category already exists. It writes inputs only; Recompute fills `policy_assignments` later. Start-up prints one line with the counts. All dates are absolute (demo today is 2026-12-06).
+
+- Company: Acme Inc, `America/Los_Angeles` (in seed data; the organization row comes with step 4)
+- Departments: Engineering, Sales, People, Finance. Locations: SF HQ (US/CA), Austin (US/TX), London (GB), Berlin (DE). Groups: Security champions, Figma beta.
+- Categories: pay_schedule (one: Weekly, Bi-weekly, Semi-monthly, Monthly; default Monthly), vacation (one: 15 days, 20 days, Executive flexible; default 15 days), holiday_calendar (one: US holidays, UK holidays; no default), app_access (many: Slack, GitHub, Figma, Salesforce), trainings (many: Security basics, CA meal break, Manager training).
+- Rules: California semi-monthly, US bi-weekly (v1 2020-01-01..2024-01-01 priority null; v2 from 2024-01-01 priority 10), US hourly weekly, Contractor monthly, Two-year vacation (priority 5), Executive vacation (priority 1), US holidays, UK holidays, Everyone basics, Engineering tools (excludes contractors), Design tools (two include groups), Sales tools, CA meal break, Manager training.
+
+| Person       | Facts that matter                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Grace Chen   | CEO, level 90, hired 2019-01-15, top of the manager tree                                                                                                                              |
+| Ana Garcia   | Engineering manager, US/CA, level 70; Dana is her only report                                                                                                                         |
+| Dana Kim     | US/CA hourly, Engineering, level 40, hired 2025-02-03, reports to Ana                                                                                                                 |
+| Priya Sharma | US/CA salaried, hired 2023-03-01; Sales until 2024-06-01, then Engineering                                                                                                            |
+| Sam Lee      | US/TX salaried, Sales, hired 2024-12-07 (24 months on 2026-12-07); Figma beta; Figma BLOCK from 2026-01-01                                                                            |
+| Omar Haddad  | US/TX contractor, hourly, Finance; PIN to Monthly from 2025-01-01 ("contract says monthly")                                                                                           |
+| Nina Petrova | pre-start: first version from 2027-01-05                                                                                                                                              |
+| Lukas Weber  | DE, Berlin: no pay rule (default Monthly), no holiday calendar (gap)                                                                                                                  |
+| Maya Patel   | GB, London: UK holidays, default Monthly                                                                                                                                              |
+| Tom Rivera   | offboarded: one version 2022-04-01..2026-10-01                                                                                                                                        |
+| 10 more      | Raj Mehta, Carlos Ruiz, Fatima Noor (managers), Ethan Brooks (Security champions), Olivia Park (part time), Leo Martins (intern), Hannah Schultz, Ben Okafor, Zoe Adams, Kenji Tanaka |
 
 ## Tracing a request by its ID
 

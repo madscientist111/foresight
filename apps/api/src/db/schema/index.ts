@@ -1,3 +1,5 @@
-// Tables are added from step 2; client.ts passes this barrel to drizzle so `db.query.*` is typed.
-// oxlint-disable-next-line unicorn/require-module-specifiers -- intentionally empty until step 2
-export {}
+export * from './enums.js'
+export * from './inputs.js'
+export * from './outputs.js'
+export * from './reference.js'
+export * from './system.js'

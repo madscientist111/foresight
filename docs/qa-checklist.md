@@ -23,7 +23,7 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 | A1 | Two HR admins save the same rule at once | Both commit | One merged job; the stale save without the new `expectedVersion` gets 409 `version_conflict` | 1 | #16 | todo |
 | A2 | HR previews; another input changes; HR confirms | Confirm | 409 `stale_preview` | 1 | #16 | todo |
 | A3 | New hire starting 2027-01-05 | `POST /employees/preview`, then read 2026-12-20 after creation | Preview shows their policies; read on 2026-12-20 shows none | 1 | #16, #18 | todo |
-| A4 | Two overlapping pins in a `one` category | Second `POST /overrides` | 409 `override_conflict` | 1 | #13, #16 | todo |
+| A4 | Two overlapping pins in a `one` category | Second `POST /overrides` | 409 `override_conflict` | 1 | #13, #16 | DB level pass (#13: `overrides_one_pin_per_category`, test/db-constraints.test.ts); API 409 pending #16 |
 | A5 | A block override on a `one` category | `POST /overrides` | 422 `block_on_one_category` | 1 | #16 | todo |
 | A6 | User of company A | Reads an employee of company B by ID | 404 | 1 | #15 | todo |
 | A7 | Employee role | Calls an HR route | 403; `/me/policies` returns only their own record | 1 | #15, #18 | todo |

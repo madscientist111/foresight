@@ -1,0 +1,76 @@
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
+import { categoryDefaults, type CategoryDefault, type NewCategoryDefault } from '../schema/index.js'
+import type { Executor } from '../types.js'
+import { touch } from './helpers.js'
+
+export const insertCategoryDefault = async (
+  ex: Executor,
+  companyId: string,
+  row: Omit<NewCategoryDefault, 'companyId'>,
+): Promise<CategoryDefault> => {
+  const rows = await ex
+    .insert(categoryDefaults)
+    .values({ ...row, companyId })
+    .returning()
+  const inserted = rows[0]
+  if (!inserted) throw new Error('insert returned no row')
+  return inserted
+}
+
+export const getCategoryDefaultById = async (
+  ex: Executor,
+  companyId: string,
+  id: string,
+): Promise<CategoryDefault | undefined> => {
+  const rows = await ex
+    .select()
+    .from(categoryDefaults)
+    .where(and(eq(categoryDefaults.companyId, companyId), eq(categoryDefaults.id, id)))
+    .limit(1)
+  return rows[0]
+}
+
+export const listCurrentDefaultsForCategory = async (
+  ex: Executor,
+  companyId: string,
+  categoryId: string,
+): Promise<CategoryDefault[]> =>
+  ex
+    .select()
+    .from(categoryDefaults)
+    .where(
+      and(
+        eq(categoryDefaults.companyId, companyId),
+        eq(categoryDefaults.categoryId, categoryId),
+        isNull(categoryDefaults.supersededAt),
+      ),
+    )
+    .orderBy(asc(categoryDefaults.validFrom), asc(categoryDefaults.id))
+
+export const supersedeCategoryDefaults = async (
+  ex: Executor,
+  companyId: string,
+  ids: string[],
+  now: Date,
+): Promise<number> => {
+  if (ids.length === 0) return 0
+  const rows = await ex
+    .update(categoryDefaults)
+    .set(touch({ supersededAt: now }, now))
+    .where(
+      and(
+        eq(categoryDefaults.companyId, companyId),
+        inArray(categoryDefaults.id, ids),
+        isNull(categoryDefaults.supersededAt),
+      ),
+    )
+    .returning({ id: categoryDefaults.id })
+  return rows.length
+}
+
+export const categoryDefaultQueries = {
+  insertCategoryDefault,
+  getCategoryDefaultById,
+  listCurrentDefaultsForCategory,
+  supersedeCategoryDefaults,
+}
