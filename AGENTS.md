@@ -4,8 +4,8 @@ Policy-assignment system for an HR platform: define rules, resolve policies per 
 
 ## Sources of truth
 
-- HLD and LLD: Claude Doc "Foresight Engineering Take-Home", tabs **HLD** and **LLD** (https://claude.ai/artifact/QQKvw6gZ1wi2mURgeG5AFn). Read the LLD before changing schema, API or recompute logic. If code and LLD disagree, stop and ask; do not silently pick one.
-- `docs/working-notes/LLD.md` is a markdown export of the LLD tab for agents that cannot open the Claude Doc. If they differ, the Claude Doc wins; report it.
+- Design (HLD, architecture diagram, LLD summary, trade-offs): `docs/system-design.md`. This is the five-page design the brief asks for.
+- Full LLD: `docs/working-notes/LLD.md`. Read it before changing schema, API or recompute logic. If code and LLD disagree, stop and ask; do not silently pick one.
 - Schema: `docs/schema.dbml` (validated with `@dbml/core`; paste into dbdiagram.io to view).
 - Test cases: `docs/working-notes/qa-checklist.md`. Every case maps to a GitHub issue.
 - Work items: GitHub issues on `madscientist111/foresight`, one per build step, in order.
@@ -16,7 +16,7 @@ pnpm monorepo: `apps/api` (backend), `apps/web` (React SPA), `packages/contracts
 
 Backend: Node + strict TypeScript (ESM), Hono with `@hono/zod-openapi`, Drizzle, PGlite by default (`npm start`), real Postgres when `DATABASE_URL` is set, better-auth (email/password, organization plugin), vitest, oxlint (`pnpm lint`), Prettier, pnpm.
 
-Web (from the shoo-init-project handbook): Vite SPA, React + TypeScript, React Router, shadcn/ui + Tailwind CSS, TanStack Query for server state, Zustand only for real client state, TanStack Form for forms, root `design.md` with theme tokens and reusable components before screens. The visual reference is the mock row on the design canvas (https://claude.ai/artifact/AGd1WugmYr3fnJd5LUiAP8): numbers first, old -> new chips, one colour scheme (green won/done, amber needs a decision, red gap/failure, purple HR pin, grey unchanged), no engine jargon for HR. Desktop first; mobile must not break. When a frontend or tooling choice is open, take the default from the shoo-init-project handbook.
+Web (from the shoo-init-project handbook): Vite SPA, React + TypeScript, React Router, shadcn/ui + Tailwind CSS, TanStack Query for server state, Zustand only for real client state, TanStack Form for forms, root `design.md` with theme tokens and reusable components before screens. The visual language is defined in `design.md`: numbers first, old -> new chips, one colour scheme (green won/done, amber needs a decision, red gap/failure, purple HR pin, grey unchanged), no engine jargon for HR. Desktop first; mobile must not break. When a frontend or tooling choice is open, take the default from the shoo-init-project handbook.
 
 IDs are UUIDv7 made in the app. Dates are calendar days in the company timezone; ranges are `[valid_from, valid_to)`, null = open.
 
