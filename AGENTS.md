@@ -5,9 +5,9 @@ Policy-assignment system for an HR platform: define rules, resolve policies per 
 ## Sources of truth
 
 - HLD and LLD: Claude Doc "Foresight Engineering Take-Home", tabs **HLD** and **LLD** (https://claude.ai/artifact/QQKvw6gZ1wi2mURgeG5AFn). Read the LLD before changing schema, API or recompute logic. If code and LLD disagree, stop and ask; do not silently pick one.
-- `docs/LLD.md` is a markdown export of the LLD tab for agents that cannot open the Claude Doc. If they differ, the Claude Doc wins; report it.
+- `docs/working-notes/LLD.md` is a markdown export of the LLD tab for agents that cannot open the Claude Doc. If they differ, the Claude Doc wins; report it.
 - Schema: `docs/schema.dbml` (validated with `@dbml/core`; paste into dbdiagram.io to view).
-- Test cases: `docs/qa-checklist.md`. Every case maps to a GitHub issue.
+- Test cases: `docs/working-notes/qa-checklist.md`. Every case maps to a GitHub issue.
 - Work items: GitHub issues on `madscientist111/foresight`, one per build step, in order.
 
 ## Stack
@@ -38,11 +38,11 @@ IDs are UUIDv7 made in the app. Dates are calendar days in the company timezone;
 
 Roles: the **CTO** (the main Claude session) assigns each issue to an **Opus tech lead** with a brief and, for the hard parts (Resolver, derive, Recompute diffing, fingerprints), a small design note. The tech lead splits the issue into tasks and hands each to a **worker**. Backend workers were `pi` runs on DeepSeek flash for Steps 1-8 (`pi -p --no-session --model opencode-go/deepseek-v4.1-flash --thinking max "<task>"`); from 7 Dec they are Claude agents (Sonnet for well-specified tasks, Opus for hard ones). Frontend workers are Opus agents spawned by the CTO from the lead's task list. The lead reviews every worker's output (itself, or with a second worker as reviewer) and fixes or re-delegates until its own gate run passes. The CTO verifies the finished step, not the individual worker tasks.
 
-1. Read the issue, its LLD section and its cases in `docs/qa-checklist.md`. Write the failing tests for those cases first.
+1. Read the issue, its LLD section and its cases in `docs/working-notes/qa-checklist.md`. Write the failing tests for those cases first.
 2. Implement through workers, one task per worker, each task naming the files it may touch. Leads and workers never commit, push, switch branches or touch GitHub.
 3. **Gate**, run by the lead before reporting and again by the CTO, never trusted from a report: `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build`.
 4. The CTO reviews the diff against the issue, the LLD and these conventions, then commits: small, coherent commits; one issue per branch `step/<n>-<slug>`, PR into `main`, merge after the gate. Commit messages say what changed and why.
-5. The CTO updates `docs/qa-checklist.md` (pass / fail / deferred with reason) and closes the issue with a short report: what works, what was deferred, findings outside the step (reported, not fixed).
+5. The CTO updates `docs/working-notes/qa-checklist.md` (pass / fail / deferred with reason) and closes the issue with a short report: what works, what was deferred, findings outside the step (reported, not fixed).
 6. Ask the user before anything that changes the design, the scope, or is hard to undo (force-push, deleting data, changing the LLD).
 
 ## Run-time decisions

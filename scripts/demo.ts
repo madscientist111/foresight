@@ -3,7 +3,7 @@
 // whether that matched what the design promises.
 //
 //   BASE_URL=http://localhost:8787 node scripts/demo.ts          # print the transcript
-//   BASE_URL=http://localhost:8787 node scripts/demo.ts --write  # also write docs/demo-transcript.md
+//   BASE_URL=http://localhost:8787 node scripts/demo.ts --write  # also write docs/working-notes/demo-transcript.md
 //
 // Re-runnable: names carry a per-run suffix, shared setup is create-if-missing, and every check
 // tolerates a server on which the demo (and the 2026-12-07 nightly) already ran.
@@ -15,7 +15,7 @@ const ORIGIN = new URL(BASE_URL).origin
 const PASSWORD = 'foresight-demo'
 const RUN = Date.now().toString(36)
 const WRITE = process.argv.includes('--write')
-const TRANSCRIPT_PATH = new URL('../docs/demo-transcript.md', import.meta.url)
+const TRANSCRIPT_PATH = new URL('../docs/working-notes/demo-transcript.md', import.meta.url)
 const NIGHTLY_DATE = '2026-12-07'
 
 // ---------------------------------------------------------------------------------------------
@@ -906,7 +906,7 @@ const main = async (): Promise<void> => {
       ...sections,
     ].join('\n')
     writeFileSync(TRANSCRIPT_PATH, doc)
-    console.log(`Transcript written to docs/demo-transcript.md`)
+    console.log(`Transcript written to docs/working-notes/demo-transcript.md`)
   }
 
   if (passed !== results.length) process.exit(1)

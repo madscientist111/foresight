@@ -17,7 +17,7 @@ import { createRecompute, enqueueStartupJobs } from '../src/recompute/index.js'
 import { createTestApp, type TestApp } from './helpers/app.js'
 import { asUser, signIn } from './helpers/auth.js'
 
-// Level 1 regressions for the level 3 findings in docs/exploratory-findings.md (#1, #2, #3, #5,
+// Level 1 regressions for the level 3 findings in docs/working-notes/exploratory-findings.md (#1, #2, #3, #5,
 // #10). Every case runs against the seeded demo company, as the exploratory run did.
 
 type Caller = ReturnType<typeof asUser>
@@ -137,7 +137,7 @@ describe('exploratory findings, part B', () => {
       },
     )
 
-    // Known gap, docs/exploratory-findings.md #5: the events cursor is decoded in
+    // Known gap, docs/working-notes/exploratory-findings.md #5: the events cursor is decoded in
     // src/read/audit.service.ts, which has to pass the 'timestamp' kind to decodeCursor.
     it.each([
       ['a word', 'zz'],
@@ -160,7 +160,7 @@ describe('exploratory findings, part B', () => {
   })
 
   describe('known gaps', () => {
-    // Known gap, docs/exploratory-findings.md #3
+    // Known gap, docs/working-notes/exploratory-findings.md #3
     it.fails(
       'refuses a retried create of a rule whose policies are all in many categories',
       async () => {
@@ -191,7 +191,7 @@ describe('exploratory findings, part B', () => {
       },
     )
 
-    // Known gap, docs/exploratory-findings.md #10
+    // Known gap, docs/working-notes/exploratory-findings.md #10
     it.fails('refuses an employee email that differs only in case', async () => {
       const departments = await bodyOf<{ items: { id: string }[] }>(await asHr('/api/departments'))
       const attributes = {

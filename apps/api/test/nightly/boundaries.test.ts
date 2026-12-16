@@ -99,7 +99,7 @@ describe('hireDateWindow', () => {
     })
   })
 
-  // docs/exploratory-findings.md #1: a stored threshold of 30000 months reached year -474 and
+  // docs/working-notes/exploratory-findings.md #1: a stored threshold of 30000 months reached year -474 and
   // threw a RangeError that failed every nightly run of the company.
   it.each([30000, 1e308, 2 ** 53, 2026 * 12])(
     'names no one, without throwing, for a threshold of %s months',

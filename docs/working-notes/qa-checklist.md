@@ -36,6 +36,6 @@ Each case: given / when / then. Level 1 = vitest (unit or API test). Status: `to
 | U4 | HR edits a rule | Preview, then confirm | "Affects N" with old -> new for each person; after confirm the job progress reaches done and the employee page shows the new policy | 1 (Playwright) | #21 | pass: apps/web/e2e/05-rules.spec.ts |
 | U5 | Someone changes an input between preview and confirm | HR confirms | Plain-language "this preview is out of date" message and a fresh preview; no save | 1 (Playwright) | #21 | pass: apps/web/e2e/05-rules.spec.ts, 03b-employee-actions.spec.ts |
 | U6 | Every screen above | Viewed at 390x844 | No horizontal scroll; no clipped buttons; every main section reachable | 1 (Playwright) | #21 | pass: every spec (`checkMobile` at 390x844) |
-| E1 | Running server with seed data | `scripts/demo.ts` | Every step returns the expected status and body | 1 | #20 | pass (scripts/demo.ts, docs/demo-transcript.md) |
+| E1 | Running server with seed data | `scripts/demo.ts` | Every step returns the expected status and body | 1 | #20 | pass (scripts/demo.ts, docs/working-notes/demo-transcript.md) |
 | E2 | Fresh clone | `pnpm install && npm start` then E1 | Passes with nothing else installed | 1 | #20 | pass: fresh clone of `main`, `pnpm install && npm start`, `pnpm demo` 13/13, newman 136 requests / 358 assertions, 0 failed (7 Dec) |
-| X1 | Running server | Exploratory agent tries to break the API | Findings filed; fixed ones become level 1 tests | 3 | #20 | pass (docs/exploratory-findings.md) |
+| X1 | Running server | Exploratory agent tries to break the API | Findings filed; fixed ones become level 1 tests | 3 | #20 | pass (docs/working-notes/exploratory-findings.md) |

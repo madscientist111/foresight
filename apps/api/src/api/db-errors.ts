@@ -28,7 +28,7 @@ const named = (sentence: string, constraint: string | undefined): string =>
 
 /**
  * Maps a database constraint violation to the typed error the error boundary turns into Problem
- * Details. Constraint names are listed in docs/project-setup.md; anything unknown is returned
+ * Details. Constraint names are listed in docs/working-notes/project-setup.md; anything unknown is returned
  * unchanged so it reaches the 500 handler and the log as the driver threw it.
  */
 export const mapDbError = (err: unknown): unknown => {
