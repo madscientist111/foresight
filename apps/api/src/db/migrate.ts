@@ -26,7 +26,7 @@ export const assertBtreeGist = async (db: Db): Promise<void> => {
   )
   if (rows.length === 0) {
     throw new Error(
-      'btree_gist extension is missing: the database must allow CREATE EXTENSION btree_gist (see docs/project-setup.md)',
+      'btree_gist extension is missing: the database must allow CREATE EXTENSION btree_gist (see docs/working-notes/project-setup.md)',
     )
   }
 }

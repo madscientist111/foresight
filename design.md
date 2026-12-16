@@ -3,8 +3,7 @@
 The contract every screen of `apps/web` follows. Read it before building a screen; if a screen needs
 something this file does not define, report it instead of inventing a local variant.
 
-Visual reference: the mock row of the design canvas (https://claude.ai/artifact/AGd1WugmYr3fnJd5LUiAP8,
-"Mock 1-5"). What we take from it: numbers first, old -> new chips, rounded pill chips, white cards on a
+Visual reference: five early mock screens ("Mock 1-5"). What we take from them: numbers first, old -> new chips, rounded pill chips, white cards on a
 warm grey page, one accent colour per meaning, plain words for HR. What we drop: the dark "API calls"
 panels and numbered markers (mock annotations only), change requests, notifications, the
 keep/rank/move overlap flow (out of scope), emoji icons.

@@ -1,7 +1,7 @@
 # Exploratory findings (level 3)
 
 - **Date:** 2026-12-07 (demo clock 2026-12-06 at start)
-- **How:** black-box against `pnpm --filter @foresight/api start` (PGlite, in-memory, port 8797), node `fetch` scripts with a cookie per seed user plus curl. Work came from `/api/openapi.json`, `docs/project-setup.md` and the seed users. Source was read only to confirm the cause of a finding that had already been reproduced. The server was restarted twice to get a fresh database.
+- **How:** black-box against `pnpm --filter @foresight/api start` (PGlite, in-memory, port 8797), node `fetch` scripts with a cookie per seed user plus curl. Work came from `/api/openapi.json`, `docs/working-notes/project-setup.md` and the seed users. Source was read only to confirm the cause of a finding that had already been reproduced. The server was restarted twice to get a fresh database.
 - **Covered:** wrong types, missing and unknown fields, malformed and empty JSON, content types, large and deeply nested bodies, long, unicode and NUL strings; list params and cursors on every list; dates (invalid, edge years, timestamps) and ranges; cross-company ids in every path, body and filter; replays and parallel duplicates of every write; role checks (employee on every HR route, no session, garbage cookie, `set-active` to a foreign org, sign-up, org create); rule drafts (fields, operators, value types, groups, policies, priority, archived refs, end twice, end before start); nightly with past, malformed and future dates.
 - **Totals:** 13 findings: 8 high, 2 medium, 3 low. Cross-company isolation and role checks held everywhere.
 

@@ -1,7 +1,7 @@
 # Project setup
 
 How the repository is laid out, how to run it, and the decisions taken in step 1 (issue #12).
-Design sources of truth stay in `docs/LLD.md` and `AGENTS.md`.
+Design sources of truth stay in `docs/working-notes/LLD.md` and `AGENTS.md`.
 
 ## Requirements
 

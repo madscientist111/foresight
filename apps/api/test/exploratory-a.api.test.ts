@@ -4,7 +4,7 @@ import { createTestApp, type TestApp } from './helpers/app.js'
 import { asUser, signIn } from './helpers/auth.js'
 import { createFixtures, type Builders, type CompanyRef } from './fixtures/index.js'
 
-// Level 3 findings #4, #6, #7 and #8 (docs/exploratory-findings.md): inputs that used to reach
+// Level 3 findings #4, #6, #7 and #8 (docs/working-notes/exploratory-findings.md): inputs that used to reach
 // Postgres or the JSON encoder and came back as 500 now stop at the edge with a typed 4xx.
 
 type Caller = ReturnType<typeof asUser>

@@ -32,7 +32,7 @@ These also go into the repo's `AGENTS.md` (with `CLAUDE.md` pointing to it), so 
 7. **Checks before each commit:** typecheck, oxlint, Prettier check, tests, build.
 8. **Style.** ES2015+ only, `const` by default, named arrow functions, pure functions for calculations (the Resolver), I/O only in query modules.
 9. **Commits** at each finished build step.
-10. **Docs.** `docs/project-setup.md` records versions, commands and decisions; the README is the runbook, including how to trace a request by its ID.
+10. **Docs.** `docs/working-notes/project-setup.md` records versions, commands and decisions; the README is the runbook, including how to trace a request by its ID.
 
 ## Glossary
 
